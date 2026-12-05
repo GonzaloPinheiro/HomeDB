@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="600" viewBox="0 0 940 600" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif" role="img" aria-label="Diagrama de arquitectura de HomeDB">
+<defs><marker id="ah-acc" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#D2673A"></path></marker><marker id="ah-ink" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#F2EADF"></path></marker><marker id="ah-mut" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,1 L9,5 L0,9 z" fill="#B5A797"></path></marker></defs>
+<rect x="0.5" y="0.5" width="939" height="599" rx="14" fill="#1C1814" stroke="#4A3F35"></rect>
+<text x="24" y="42" font-size="18" font-weight="650" fill="#F2EADF">HomeDB · Cómo está hecho</text>
+<text x="916" y="42" font-size="12" font-weight="400" fill="#B5A797" text-anchor="end">v1.0 · Raspberry Pi 5 en casa</text>
+<rect x="24" y="84" width="140" height="58" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="40" y="108" font-size="13.5" font-weight="600" fill="#F2EADF">Navegador</text>
+<text x="40" y="126" font-size="11.5" font-weight="400" fill="#B5A797">Web React</text>
+<path d="M94,142 V180" fill="none" stroke="#D2673A" stroke-width="2" marker-end="url(#ah-acc)" stroke-linejoin="round"></path>
+<text x="102" y="165" font-size="10.5" font-weight="700" fill="#EE9A74">HTTPS</text>
+<rect x="24" y="180" width="140" height="78" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="40" y="204" font-size="13.5" font-weight="600" fill="#F2EADF">Cloudflare</text>
+<text x="40" y="222" font-size="11.5" font-weight="400" fill="#B5A797">Tunnel cifrado,</text>
+<text x="40" y="238" font-size="11.5" font-weight="400" fill="#B5A797">sin abrir puertos</text>
+<rect x="24" y="282" width="140" height="36" rx="8" fill="none" stroke="#8A7B6B" stroke-width="1" stroke-dasharray="4 3"></rect>
+<text x="40" y="304" font-size="11.5" font-weight="400" fill="#B5A797">App móvil · futuro</text>
+<rect x="196" y="70" width="720" height="248" rx="12" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="212" y="94" font-size="14.5" font-weight="600" fill="#F2EADF">Raspberry Pi 5 <tspan font-weight="400" fill="#B5A797" font-size="12">· Docker Compose</tspan></text>
+<path d="M164,112 H336" fill="none" stroke="#B5A797" stroke-width="1.25" marker-end="url(#ah-mut)" stroke-linejoin="round"></path>
+<text x="250" y="128" font-size="11" font-weight="400" fill="#B5A797" text-anchor="middle">red local</text>
+<path d="M164,222 H212" fill="none" stroke="#D2673A" stroke-width="3" marker-end="url(#ah-acc)" stroke-linejoin="round"></path>
+<rect x="212" y="188" width="96" height="68" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="224" y="214" font-size="11" font-weight="700" fill="#EE9A74" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace">cloudflared</text>
+<text x="224" y="233" font-size="11.5" font-weight="400" fill="#B5A797">túnel</text>
+<path d="M308,222 H336" fill="none" stroke="#D2673A" stroke-width="2" marker-end="url(#ah-acc)" stroke-linejoin="round"></path>
+<rect x="336" y="104" width="452" height="198" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="352" y="129" font-size="12.5" font-weight="700" fill="#EE9A74" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace">homedb-api</text>
+<text x="772" y="129" font-size="11.5" font-weight="400" fill="#B5A797" text-anchor="end">ASP.NET Core 8 · sirve la web React</text>
+<text x="352" y="152" font-size="10" font-weight="700" fill="#B5A797" letter-spacing="1.2">MÓDULOS</text>
+<rect x="352" y="160" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="401.5" y="180" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Archivos</text>
+<rect x="459" y="160" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="508.5" y="180" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Subidas</text>
+<rect x="566" y="160" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="615.5" y="180" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Multi-disco</text>
+<rect x="673" y="160" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="722.5" y="180" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Copias</text>
+<rect x="352" y="198" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="401.5" y="218" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Monitor</text>
+<rect x="459" y="198" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="508.5" y="218" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Usuarios y roles</text>
+<rect x="566" y="198" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="615.5" y="218" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Logs y auditoría</text>
+<rect x="673" y="198" width="99" height="32" rx="6" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="722.5" y="218" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Auth JWT</text>
+<text x="352" y="252" font-size="10" font-weight="700" fill="#B5A797" letter-spacing="1.2">CAPAS</text>
+<rect x="352" y="260" width="99" height="28" rx="6" fill="#1C1814" stroke="#6E5E4E" stroke-width="1"></rect>
+<text x="401.5" y="278" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">API</text>
+<rect x="459" y="260" width="99" height="28" rx="6" fill="#1C1814" stroke="#6E5E4E" stroke-width="1"></rect>
+<text x="508.5" y="278" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Application</text>
+<rect x="566" y="260" width="99" height="28" rx="6" fill="#1C1814" stroke="#6E5E4E" stroke-width="1"></rect>
+<text x="615.5" y="278" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Domain</text>
+<rect x="673" y="260" width="99" height="28" rx="6" fill="#1C1814" stroke="#6E5E4E" stroke-width="1"></rect>
+<text x="722.5" y="278" font-size="11.5" font-weight="400" fill="#F2EADF" text-anchor="middle">Infrastructure</text>
+<path d="M788,222 H816" fill="none" stroke="#F2EADF" stroke-width="1.5" marker-end="url(#ah-ink)" stroke-linejoin="round"></path>
+<text x="802" y="214" font-size="10" font-weight="700" fill="#B5A797" text-anchor="middle">SQL</text>
+<rect x="816" y="176" width="84" height="92" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="828" y="201" font-size="11" font-weight="700" fill="#EE9A74" font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace">postgres</text>
+<text x="828" y="224" font-size="12" font-weight="600" fill="#F2EADF">PostgreSQL</text>
+<text x="828" y="241" font-size="11" font-weight="400" fill="#B5A797">versión 16</text>
+<text x="196" y="363" font-size="10" font-weight="700" fill="#B5A797" letter-spacing="1.2">EN LA PI</text>
+<rect x="196" y="372" width="230" height="62" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="208" y="395" font-size="13.5" font-weight="600" fill="#F2EADF">M.2 interno</text>
+<rect x="331.6" y="382" width="84.4" height="18" rx="9" fill="#3A2418" stroke="#D2673A" stroke-width="1"></rect>
+<text x="373.8" y="394.5" font-size="9.5" font-weight="700" fill="#EE9A74" text-anchor="middle" letter-spacing="0.8">OBLIGATORIO</text>
+<text x="208" y="413" font-size="11.5" font-weight="400" fill="#B5A797">Archivos + temp. de subidas</text>
+<rect x="446" y="342" width="470" height="104" rx="12" fill="#26201B" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="462" y="363" font-size="13" font-weight="600" fill="#F2EADF">DAS externo</text>
+<text x="900" y="362" font-size="10" font-weight="700" fill="#B5A797" text-anchor="end" letter-spacing="1.2">USB</text>
+<rect x="462" y="372" width="213" height="62" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="474" y="395" font-size="13.5" font-weight="600" fill="#F2EADF">HDD 1 · Medios</text>
+<rect x="599.8" y="382" width="65.2" height="18" rx="9" fill="none" stroke="#6E5E4E" stroke-width="1"></rect>
+<text x="632.4" y="394.5" font-size="9.5" font-weight="700" fill="#B5A797" text-anchor="middle" letter-spacing="0.8">OPCIONAL</text>
+<text x="474" y="413" font-size="11.5" font-weight="400" fill="#B5A797">Futuro servidor multimedia</text>
+<rect x="687" y="372" width="213" height="62" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<text x="699" y="395" font-size="13.5" font-weight="600" fill="#F2EADF">HDD 2 · Copias</text>
+<rect x="824.8" y="382" width="65.2" height="18" rx="9" fill="none" stroke="#6E5E4E" stroke-width="1"></rect>
+<text x="857.4" y="394.5" font-size="9.5" font-weight="700" fill="#B5A797" text-anchor="middle" letter-spacing="0.8">OPCIONAL</text>
+<text x="699" y="413" font-size="11.5" font-weight="400" fill="#B5A797">Destino de las copias</text>
+<path d="M400,302 V372" fill="none" stroke="#F2EADF" stroke-width="1.5" marker-end="url(#ah-ink)" stroke-linejoin="round"></path>
+<text x="392" y="336" font-size="11" font-weight="400" fill="#B5A797" text-anchor="end">archivos</text>
+<path d="M760,302 V372" fill="none" stroke="#F2EADF" stroke-width="1.5" marker-end="url(#ah-ink)" stroke-linejoin="round"></path>
+<text x="752" y="334" font-size="11" font-weight="600" fill="#F2EADF" text-anchor="end">copia diaria · <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5">rsync + pg_dump</tspan></text>
+<rect x="24" y="468" width="892" height="40" rx="8" fill="#2E2721" stroke="#4A3F35" stroke-width="1"></rect>
+<rect x="38" y="483" width="10" height="10" rx="5" fill="#E2796C" stroke="#E2796C" stroke-width="1"></rect>
+<text x="58" y="492" font-size="11.5" font-weight="400" fill="#F2EADF">Cada disco lleva un marcador <tspan font-family="ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace" font-size="11">.homedb-location</tspan>. Si falta un disco opcional, la API <tspan fill="#E2796C" font-weight="700">rechaza la operación</tspan> en vez de escribir en el disco equivocado.</text>
+<rect x="24" y="524" width="892" height="56" rx="12" fill="none" stroke="#8A7B6B" stroke-width="1" stroke-dasharray="5 4"></rect>
+<text x="40" y="556" font-size="10" font-weight="700" fill="#B5A797" letter-spacing="1.2">PRÓXIMAMENTE</text>
+<rect x="150" y="538" width="218.88000000000002" height="28" rx="6" fill="none" stroke="#8A7B6B" stroke-width="1" stroke-dasharray="4 3"></rect>
+<text x="259.44" y="556" font-size="12" font-weight="400" fill="#B5A797" text-anchor="middle">Jellyfin · servidor de medios</text>
+<rect x="378.88" y="538" width="77.76" height="28" rx="6" fill="none" stroke="#8A7B6B" stroke-width="1" stroke-dasharray="4 3"></rect>
+<text x="417.76" y="556" font-size="12" font-weight="400" fill="#B5A797" text-anchor="middle">Torrents</text>
+<rect x="466.64" y="538" width="198.72000000000003" height="28" rx="6" fill="none" stroke="#8A7B6B" stroke-width="1" stroke-dasharray="4 3"></rect>
+<text x="566" y="556" font-size="12" font-weight="400" fill="#B5A797" text-anchor="middle">WireGuard · gestión de VPN</text>
+<rect x="675.36" y="538" width="252.48000000000002" height="28" rx="6" fill="none" stroke="#8A7B6B" stroke-width="1" stroke-dasharray="4 3"></rect>
+<text x="801.6" y="556" font-size="12" font-weight="400" fill="#B5A797" text-anchor="middle">AdGuard Home · bloqueo de anuncios</text>
+</svg>
