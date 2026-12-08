@@ -33,9 +33,9 @@ namespace HomeDB.Tests.Integration
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             List<StorageLocationStatusDto> locations = await ReadLocationsAsync(response);
 
-            //El disco de pruebas (con marcador) tiene dos ubicaciones: main (Personal) y temp (Temp)
+            //El disco de pruebas (con marcador) tiene tres ubicaciones: main (Personal), temp (Temp) y torrents (Temp, no por defecto)
             List<StorageLocationStatusDto> testDisk = locations.Where(l => l.DiskKey == "test").ToList();
-            Assert.Equal(new[] { "main", "temp" }, testDisk.Select(l => l.LocationKey).ToArray());
+            Assert.Equal(new[] { "main", "temp", "torrents" }, testDisk.Select(l => l.LocationKey).ToArray());
             Assert.All(testDisk, location =>
             {
                 Assert.True(location.IsAvailable);
@@ -46,6 +46,9 @@ namespace HomeDB.Tests.Integration
             });
             Assert.Equal(LocationUsage.Personal, testDisk[0].Usage);
             Assert.Equal(LocationUsage.Temp, testDisk[1].Usage);
+            Assert.Equal(LocationUsage.Temp, testDisk[2].Usage);
+            Assert.True(testDisk[1].IsDefault);
+            Assert.False(testDisk[2].IsDefault);
 
             //La API de pruebas hereda también los discos de appsettings.json (/das/hdd1 y /das/hdd2), que no existen
             //aquí: deben salir como no disponibles y sin capacidad, no con la del disco que contiene esa ruta.
@@ -78,7 +81,7 @@ namespace HomeDB.Tests.Integration
                     List<StorageLocationStatusDto> locations = await ReadLocationsAsync(response);
 
                     List<StorageLocationStatusDto> testDisk = locations.Where(l => l.DiskKey == "test").ToList();
-                    Assert.Equal(2, testDisk.Count);
+                    Assert.Equal(3, testDisk.Count);
                     Assert.All(testDisk, location =>
                     {
                         Assert.False(location.IsAvailable);

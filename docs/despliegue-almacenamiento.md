@@ -10,7 +10,7 @@ Valores actuales de [`docker-compose.yml`](../docker-compose.yml) y [`HomeDB/app
 
 | Clave de disco | Host (Pi) | Contenedor | Política | Ubicaciones |
 | --- | --- | --- | --- | --- |
-| `m2-1` | `/srv/homedb/storage` | `/storage` | `Required` | `main` (Personal, `files`), `temp` (Temp, `temp-uploads`) |
+| `m2-1` | `/srv/homedb/storage` | `/storage` | `Required` | `main` (Personal, `files`), `temp` (Temp, `temp-uploads`), `torrents` (Temp, `torrents`, no por defecto: descargas de torrents en curso) |
 | `hdd1` | `/mnt/hdd1` | `/das/hdd1` | `Optional` | `media` (Media, `media`) |
 | `hdd2` | `/mnt/hdd2` | `/das/hdd2` | `Optional` | `backups` (Backups, `backups`) |
 

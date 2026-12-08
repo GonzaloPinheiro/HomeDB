@@ -34,6 +34,7 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
             services.AddScoped<IUploadChunkRepository, UploadChunkRepository>();
             services.AddScoped<IBackupAuditRepository, BackupAuditRepository>();
+            services.AddScoped<ITorrentRepository, TorrentRepository>();
 
             // Storage (+validation)
             services.AddOptions<StorageOptions>()
