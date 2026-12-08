@@ -47,15 +47,32 @@ namespace HomeDB.Infrastructure.Repositories
             return await query.FirstOrDefaultAsync(t => t.InfoHash == infoHash, cToken);
         }
 
-        //Retorna todos los torrents, del más reciente al más antiguo
-        public async Task<List<Torrent>> GetAllAsync(CancellationToken cToken)
+        //Retorna una página de torrents, del más reciente al más antiguo, junto con el total
+        public async Task<(IEnumerable<Torrent> Items, int TotalCount)> GetTorrentsAsync(int page, int pageSize, CancellationToken cToken)
         {
-            return await _context.Torrents
-                .AsNoTracking()
+            IQueryable<Torrent> query = _context.Torrents.AsNoTracking();
+
+            //Obtener total count antes de aplicar paginación
+            int totalCount = await query.CountAsync(cToken);
+
+            //Aplicar orden, paginación y ejecutar consulta. El Id desempata torrents creados en el mismo instante
+            //para que una página no repita ni se salte elementos.
+            IEnumerable<Torrent> items = await query
                 .OrderByDescending(t => t.CreatedAt)
+                .ThenByDescending(t => t.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
                 .ToListAsync(cToken);
+
+            return (items, totalCount);
         }
         #endregion
+
+        //Comprueba si un usuario tiene torrents asociados en la base de datos
+        public Task<bool> UserHasTorrentsAsync(int ownerId, CancellationToken cToken)
+        {
+            return _context.Torrents.AnyAsync(t => t.OwnerId == ownerId, cToken);
+        }
 
         //Elimina el torrent de la base de datos
         public void Delete(Torrent torrent)

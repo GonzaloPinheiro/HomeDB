@@ -310,6 +310,36 @@ namespace HomeDB.Middlewares
                     ),
                     //
 
+                    InvalidMagnetLinkException imle => (
+                        StatusCodes.Status400BadRequest,
+                        imle.Message,
+                        ApiErrorCodes.InvalidMagnetLink,
+                        LogLevel.Warning,
+                        $"Enlace magnet inválido. Path: {path}, Method: {method}"
+                    ),
+                    TorrentAlreadyExistsException taee => (
+                        StatusCodes.Status409Conflict,
+                        taee.Message,
+                        ApiErrorCodes.TorrentAlreadyExists,
+                        LogLevel.Warning,
+                        $"El torrent ya existe. Path: {path}, Method: {method}"
+                    ),
+                    TorrentNotFoundException tnfe => (
+                        StatusCodes.Status404NotFound,
+                        tnfe.Message,
+                        ApiErrorCodes.TorrentNotFound,
+                        LogLevel.Warning,
+                        $"Torrent no encontrado. Path: {path}, Method: {method}"
+                    ),
+                    TorrentInvalidPhaseException tipe => (
+                        StatusCodes.Status409Conflict,
+                        tipe.Message,
+                        ApiErrorCodes.TorrentInvalidPhase,
+                        LogLevel.Warning,
+                        $"Operación no válida en la fase actual del torrent. Path: {path}, Method: {method}"
+                    ),
+                    //
+
                     ArgumentNullException ane => (
                         StatusCodes.Status400BadRequest,
                         "Parámetro requerido no proporcionado",

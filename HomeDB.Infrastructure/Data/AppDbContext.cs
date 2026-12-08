@@ -57,6 +57,12 @@ namespace HomeDB.Infrastructure.Data
                 entity.HasIndex(torrent => torrent.InfoHash).IsUnique();
                 entity.Property(torrent => torrent.Phase).HasConversion<string>();
                 entity.Property(torrent => torrent.Type).HasConversion<string>();
+
+                //Un usuario con torrents no se puede borrar (igual que con archivos): los torrents no se borran en cascada
+                entity.HasOne(torrent => torrent.Owner)
+                    .WithMany()
+                    .HasForeignKey(torrent => torrent.OwnerId)
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
             //Agregar las tablas de la carpeta "uploads" al esquema "uploads"

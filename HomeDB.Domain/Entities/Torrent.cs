@@ -8,7 +8,7 @@ namespace HomeDB.Domain.Entities
         public int Id { get; set; } //PK
         public string InfoHash { get; set; } = string.Empty; // Identidad del torrent (40 caracteres hexadecimales en minúsculas). Único
         public string Name { get; set; } = string.Empty; // Nombre para mostrar
-        public TorrentType Type { get; set; } = TorrentType.Media; // Tipo de contenido
+        public TorrentType Type { get; set; } // Tipo de contenido.
         public string DestinationLocationKey { get; set; } = string.Empty; // Clave de la ubicación (Storage:Disks[].Locations[]) a la que irá el resultado
         public TorrentPhase Phase { get; set; } = TorrentPhase.Queued; // Fase actual
         public string? Magnet { get; set; } // Enlace magnet con el que se añadió (null si se añadió con un .torrent)

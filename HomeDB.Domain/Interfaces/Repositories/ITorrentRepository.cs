@@ -20,9 +20,15 @@ namespace HomeDB.Domain.Interfaces.Repositories
         Task<Torrent?> GetByInfoHashAsync(string infoHash, CancellationToken cToken, bool asNoTracking = true);
 
         /// <summary>
-        /// Retorna todos los torrents, del más reciente al más antiguo
+        /// Retorna una página de torrents, del más reciente al más antiguo, junto con el total de torrents.
+        /// La primera página es la 1.
         /// </summary>
-        Task<List<Torrent>> GetAllAsync(CancellationToken cToken);
+        Task<(IEnumerable<Torrent> Items, int TotalCount)> GetTorrentsAsync(int page, int pageSize, CancellationToken cToken);
+
+        /// <summary>
+        /// Comprueba si el usuario tiene torrents asociados en la base de datos
+        /// </summary>
+        Task<bool> UserHasTorrentsAsync(int ownerId, CancellationToken cToken);
 
         /// <summary>
         /// Elimina el torrent recibido como parámetro de la base de datos

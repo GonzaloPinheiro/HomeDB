@@ -16,5 +16,8 @@ namespace HomeDB.Domain.Common
         public const string DeleteFolder = "DELETE_FOLDER";
         public const string DeleteUser = "DELETE_USER";
         public const string UpdateProfile = "UPDATE_PROFILE";
+        public const string AddTorrent = "ADD_TORRENT";
+        public const string CancelTorrent = "CANCEL_TORRENT";
+        public const string DeleteTorrent = "DELETE_TORRENT";
     }
 }

@@ -429,6 +429,81 @@ namespace HomeDB.Infrastructure.Migrations
                     b.ToTable("system_metrics_entries", (string)null);
                 });
 
+            modelBuilder.Entity("HomeDB.Domain.Entities.Torrent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("DestinationLocationKey")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("destination_location_key");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("text")
+                        .HasColumnName("error_message");
+
+                    b.Property<string>("InfoHash")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("info_hash");
+
+                    b.Property<string>("Magnet")
+                        .HasColumnType("text")
+                        .HasColumnName("magnet");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("name");
+
+                    b.Property<int>("OwnerId")
+                        .HasColumnType("integer")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Phase")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("phase");
+
+                    b.Property<string>("ResultPath")
+                        .HasColumnType("text")
+                        .HasColumnName("result_path");
+
+                    b.Property<string>("TorrentFilePath")
+                        .HasColumnType("text")
+                        .HasColumnName("torrent_file_path");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("type");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("pk_torrents");
+
+                    b.HasIndex("InfoHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_torrents_info_hash");
+
+                    b.HasIndex("OwnerId")
+                        .HasDatabaseName("ix_torrents_owner_id");
+
+                    b.ToTable("torrents", (string)null);
+                });
+
             modelBuilder.Entity("HomeDB.Domain.Entities.UploadChunk", b =>
                 {
                     b.Property<int>("Id")
@@ -775,6 +850,18 @@ namespace HomeDB.Infrastructure.Migrations
                         .HasConstraintName("fk_refresh_tokens_users_user_id");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("HomeDB.Domain.Entities.Torrent", b =>
+                {
+                    b.HasOne("HomeDB.Domain.Entities.User", "Owner")
+                        .WithMany()
+                        .HasForeignKey("OwnerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_torrents_users_owner_id");
+
+                    b.Navigation("Owner");
                 });
 
             modelBuilder.Entity("HomeDB.Domain.Entities.UploadChunk", b =>
