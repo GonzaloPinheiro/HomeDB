@@ -1,4 +1,5 @@
 using HomeDB.Application.DTOs;
+using HomeDB.Application.Interfaces;
 using HomeDB.Domain.Common;
 using HomeDB.Domain.Common.Enums;
 using HomeDB.Domain.Entities;
@@ -8,7 +9,7 @@ using HomeDB.Domain.Interfaces.Services;
 
 namespace HomeDB.Application.Services
 {
-    public class TorrentsService
+    public class TorrentsService : ITorrentsService
     {
         //Variables y objetos globales
         private readonly ITorrentRepository _torrentRepository;
@@ -23,13 +24,7 @@ namespace HomeDB.Application.Services
             _auditService = auditService;
         }
 
-        /// <summary>
-        /// Registra una descarga a partir de un enlace magnet, en fase Queued. No habla con el motor: eso lo hace el servicio
-        /// en segundo plano. Si el infohash ya existe y la descarga falló o se canceló, se reutiliza su fila y vuelve a Queued;
-        /// si está en curso o terminada, se rechaza.
-        /// </summary>
-        /// <exception cref="InvalidMagnetLinkException">El enlace no es un magnet válido.</exception>
-        /// <exception cref="TorrentAlreadyExistsException">El infohash ya está registrado y activo.</exception>
+        /// <inheritdoc />
         public async Task<TorrentResponseDto> AddMagnetAsync(AddMagnetRequestDto request, int ownerId, CancellationToken cToken)
         {
             //Extraer el infohash y el nombre del enlace
@@ -89,9 +84,7 @@ namespace HomeDB.Application.Services
             return MapToDto(torrent);
         }
 
-        /// <summary>
-        /// Devuelve una página de torrents, del más reciente al más antiguo. Quien tiene el módulo Torrents los ve todos.
-        /// </summary>
+        /// <inheritdoc />
         public async Task<GetTorrentsResponseDto> GetTorrentsAsync(GetTorrentsRequestDto query, CancellationToken cToken)
         {
             //Obtener la página de la DB
@@ -106,10 +99,7 @@ namespace HomeDB.Application.Services
                 (int)Math.Ceiling(totalCount / (double)query.PageSize));
         }
 
-        /// <summary>
-        /// Devuelve un torrent por su id.
-        /// </summary>
-        /// <exception cref="TorrentNotFoundException">No existe el torrent.</exception>
+        /// <inheritdoc />
         public async Task<TorrentResponseDto> GetTorrentAsync(int torrentId, CancellationToken cToken)
         {
             Torrent torrent = await _torrentRepository.GetByIdAsync(torrentId, cToken)
@@ -118,12 +108,7 @@ namespace HomeDB.Application.Services
             return MapToDto(torrent);
         }
 
-        /// <summary>
-        /// Cancela una descarga que está en cola o en curso. Solo cambia la fase a Cancelled: el servicio en segundo plano
-        /// es quien quita el torrent del motor y borra los datos parciales.
-        /// </summary>
-        /// <exception cref="TorrentNotFoundException">No existe el torrent.</exception>
-        /// <exception cref="TorrentInvalidPhaseException">El torrent no está en cola ni descargando.</exception>
+        /// <inheritdoc />
         public async Task<TorrentResponseDto> CancelAsync(int torrentId, CancellationToken cToken)
         {
             Torrent torrent = await _torrentRepository.GetByIdAsync(torrentId, cToken, asNoTracking: false)
@@ -145,12 +130,7 @@ namespace HomeDB.Application.Services
             return MapToDto(torrent);
         }
 
-        /// <summary>
-        /// Borra el registro de un torrent que ya no está en curso (terminado, fallido o cancelado). No toca los archivos
-        /// que haya dejado en la ubicación de destino.
-        /// </summary>
-        /// <exception cref="TorrentNotFoundException">No existe el torrent.</exception>
-        /// <exception cref="TorrentInvalidPhaseException">El torrent sigue en cola o descargando: hay que cancelarlo antes.</exception>
+        /// <inheritdoc />
         public async Task<TorrentResponseDto> DeleteAsync(int torrentId, CancellationToken cToken)
         {
             Torrent torrent = await _torrentRepository.GetByIdAsync(torrentId, cToken, asNoTracking: false)

@@ -1,4 +1,5 @@
 ﻿using HomeDB.Application.Options;
+using HomeDB.Application.Interfaces;
 using HomeDB.Application.Services;
 using HomeDB.Domain.Interfaces.Repositories;
 using HomeDB.Domain.Interfaces.Services;
@@ -62,7 +63,7 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<AuthService>();
             services.AddScoped<FilesService>();
             services.AddScoped<FoldersService>();
-            services.AddScoped<TorrentsService>();
+            services.AddScoped<ITorrentsService, TorrentsService>();
             services.AddScoped<AuditService>();
             services.AddScoped<StatisticsService>();
             services.AddScoped<StorageStatusService>();

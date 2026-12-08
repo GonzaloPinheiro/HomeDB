@@ -1,5 +1,5 @@
 using HomeDB.Application.DTOs;
-using HomeDB.Application.Services;
+using HomeDB.Application.Interfaces;
 using HomeDB.Authorization.Attributes;
 using HomeDB.Common;
 using HomeDB.Domain.Common;
@@ -19,10 +19,10 @@ namespace HomeDB.Controllers
     {
         //Variables y objetos globales
         private readonly Logger _logger;
-        private readonly TorrentsService _torrentsService;
+        private readonly ITorrentsService _torrentsService;
 
         //Constructor
-        public TorrentsController(Logger logger, TorrentsService torrentsService)
+        public TorrentsController(Logger logger, ITorrentsService torrentsService)
         {
             _logger = logger;
             _torrentsService = torrentsService;
