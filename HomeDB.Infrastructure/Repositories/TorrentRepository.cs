@@ -1,3 +1,4 @@
+using HomeDB.Domain.Common.Enums;
 using HomeDB.Domain.Entities;
 using HomeDB.Domain.Interfaces.Repositories;
 using HomeDB.Infrastructure.Data;
@@ -65,6 +66,18 @@ namespace HomeDB.Infrastructure.Repositories
                 .ToListAsync(cToken);
 
             return (items, totalCount);
+        }
+
+        //Torrents que debe revisar la reconciliación con el motor (con seguimiento: el servicio los modifica)
+        public Task<List<Torrent>> GetForReconciliationAsync(IReadOnlyCollection<string> engineInfoHashes, CancellationToken cToken)
+        {
+            string[] hashes = engineInfoHashes.ToArray();
+
+            return _context.Torrents
+                .Where(t => t.Phase == TorrentPhase.Queued || t.Phase == TorrentPhase.Downloading || t.Phase == TorrentPhase.Cancelled
+                            || hashes.Contains(t.InfoHash))
+                .OrderBy(t => t.Id)
+                .ToListAsync(cToken);
         }
         #endregion
 

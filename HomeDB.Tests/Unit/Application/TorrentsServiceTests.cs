@@ -270,6 +270,9 @@ namespace HomeDB.Tests.Unit.Application
                 return Task.FromResult((items, Torrents.Count));
             }
 
+            public Task<List<Torrent>> GetForReconciliationAsync(IReadOnlyCollection<string> engineInfoHashes, CancellationToken cToken)
+                => throw new NotSupportedException();
+
             public void Delete(Torrent torrent) => Torrents.Remove(torrent);
 
             public Task<bool> UserHasTorrentsAsync(int ownerId, CancellationToken cToken) => throw new NotSupportedException();

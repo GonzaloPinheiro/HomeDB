@@ -26,6 +26,12 @@ namespace HomeDB.Domain.Interfaces.Repositories
         Task<(IEnumerable<Torrent> Items, int TotalCount)> GetTorrentsAsync(int page, int pageSize, CancellationToken cToken);
 
         /// <summary>
+        /// Retorna, con seguimiento de cambios, los torrents que necesita revisar el servicio de reconciliación: los que están
+        /// en cola, descargando o cancelados, más cualquiera (en la fase que esté) cuyo infohash esté en la lista recibida.
+        /// </summary>
+        Task<List<Torrent>> GetForReconciliationAsync(IReadOnlyCollection<string> engineInfoHashes, CancellationToken cToken);
+
+        /// <summary>
         /// Comprueba si el usuario tiene torrents asociados en la base de datos
         /// </summary>
         Task<bool> UserHasTorrentsAsync(int ownerId, CancellationToken cToken);
