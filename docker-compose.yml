@@ -16,6 +16,11 @@ services:
       - Auth__CookieSameSite=Strict
       - AllowedHosts=${ALLOWED_HOSTS}
       - Cors__AllowedOrigins__0=${FRONTEND_ORIGIN}
+      # qBittorrent: desactivado hasta que exista su contraseña permanente (QBITTORRENT_PASSWORD en el .env)
+      - Torrents__QBittorrent__Enabled=${QBITTORRENT_ENABLED:-false}
+      - Torrents__QBittorrent__BaseUrl=http://qbittorrent:8080
+      - Torrents__QBittorrent__Username=${QBITTORRENT_USER:-admin}
+      - Torrents__QBittorrent__Password=${QBITTORRENT_PASSWORD:-}
     volumes:
       # Datos en el M.2, fuera del repo. Crear antes: sudo mkdir -p /srv/homedb/storage /srv/homedb/logs
       # create_host_path: false evita que Docker cree las carpetas por su cuenta (con propietario root).
@@ -71,6 +76,33 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+
+  # Motor de descargas. Solo lo usa la API, por la red interna de Docker: NO se publica su interfaz (8080) ni el puerto
+  # de peers (6881), así que solo hace conexiones salientes. Versión fijada: no usar latest (la API de qBittorrent cambia entre versiones).
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:5.3.1
+    container_name: homedb-qbittorrent
+    restart: unless-stopped
+    stop_grace_period: 10s
+    environment:
+      - PUID=${QBITTORRENT_PUID:-1000}
+      - PGID=${QBITTORRENT_PGID:-1000}
+      - TZ=${TZ:-Etc/UTC}
+      - WEBUI_PORT=8080
+    volumes:
+      # Ajustes y contraseña de qBittorrent. Crear antes: sudo mkdir -p /srv/homedb/qbittorrent-config
+      - type: bind
+        source: /srv/homedb/qbittorrent-config
+        target: /config
+        bind:
+          create_host_path: false
+      # SOLO la carpeta de torrents del M.2 (ubicación "torrents"), en la MISMA ruta que ve la API: las rutas que devuelve
+      # qBittorrent deben valer también en la API. No montar todo /storage ni los HDD (el marcador de disco no protege a qBittorrent).
+      - type: bind
+        source: /srv/homedb/storage/torrents
+        target: /storage/torrents
+        bind:
+          create_host_path: false
 
   cloudflared:
     image: cloudflare/cloudflared:latest

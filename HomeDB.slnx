@@ -6,6 +6,9 @@
     <File Path=".env" />
     <File Path=".github/workflows/ci.yml" />
   </Folder>
+  <Folder Name="/Documentacion/">
+    <File Path="Documentacion/torrents-plan.md" />
+  </Folder>
   <Project Path="HomeDB.Application/HomeDB.Application.csproj" />
   <Project Path="HomeDB.Domain/HomeDB.Domain.csproj" />
   <Project Path="HomeDB.Infrastructure/HomeDB.Infrastructure.csproj" />

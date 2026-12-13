@@ -1,0 +1,228 @@
+using HomeDB.Application.DTOs;
+using HomeDB.Application.Interfaces;
+using HomeDB.Application.Options;
+using HomeDB.Domain.Common.Enums;
+using HomeDB.Domain.Common.RecordsInfrastructure;
+using HomeDB.Domain.Entities;
+using HomeDB.Domain.Exceptions;
+using HomeDB.Domain.Interfaces.Repositories;
+using HomeDB.Domain.Interfaces.Services;
+using Microsoft.Extensions.Options;
+
+namespace HomeDB.Application.Services
+{
+    public class TorrentReconcilerService : ITorrentReconcilerService
+    {
+        //Nombre de la carpeta, dentro de la ubicación de descargas, donde qBittorrent deja lo que está descargando
+        public const string DownloadingFolderName = "downloading";
+
+        //Tras añadir un torrent al motor se espera este tiempo antes de darlo por desaparecido: qBittorrent 5.2+ puede
+        //responder "pendiente" y tardar un momento en listarlo
+        public static readonly TimeSpan MissingFromEngineGracePeriod = TimeSpan.FromMinutes(2);
+
+        //Variables y objetos globales
+        private readonly ITorrentRepository _torrentRepository;
+        private readonly ITorrentEngine _engine;
+        private readonly IStorageLocationResolver _locationResolver;
+        private readonly IStorageAvailabilityService _availabilityService;
+        private readonly QBittorrentOptions _options;
+        private readonly TimeProvider _timeProvider;
+
+        //Contadores de la pasada en curso (el servicio es scoped: una instancia por pasada)
+        private int _added;
+        private int _completed;
+        private int _failed;
+        private int _removedFromEngine;
+        private string? _warning;
+
+        //Constructores
+        public TorrentReconcilerService(ITorrentRepository torrentRepository, ITorrentEngine engine,
+                                        IStorageLocationResolver locationResolver, IStorageAvailabilityService availabilityService,
+                                        IOptions<QBittorrentOptions> options, TimeProvider timeProvider)
+        {
+            _torrentRepository = torrentRepository;
+            _engine = engine;
+            _locationResolver = locationResolver;
+            _availabilityService = availabilityService;
+            _options = options.Value;
+            _timeProvider = timeProvider;
+        }
+
+        /// <inheritdoc />
+        public async Task<TorrentReconcileResult> ReconcileAsync(CancellationToken cToken)
+        {
+            _added = 0;
+            _completed = 0;
+            _failed = 0;
+            _removedFromEngine = 0;
+            _warning = null;
+
+            //Lo que tiene el motor (solo lo etiquetado por HomeDB). Si falla, no se cambia nada.
+            IReadOnlyList<TorrentEngineItem> engineItems = await _engine.GetTorrentsAsync(cToken);
+
+            // Se indexa por infohash para poder buscarlo rápido
+            Dictionary<string, TorrentEngineItem> engineByHash = new Dictionary<string, TorrentEngineItem>(StringComparer.OrdinalIgnoreCase);
+
+            //Se indexa por infohash para poder buscarlo rápido
+            foreach (TorrentEngineItem item in engineItems)
+                engineByHash[item.InfoHash] = item;
+
+            //Lo que dice la base de datos
+            List<Torrent> torrents = await _torrentRepository.GetForReconciliationAsync(engineByHash.Keys.ToList(), cToken);
+
+            //Se recorre la lista de torrents de la base de datos y se hace coincidir con el motor
+            foreach (Torrent torrent in torrents)
+            {
+                //Se busca el torrent en el motor (puede no estar, p. ej. si se borró o si aún no ha terminado de añadirse)
+                engineByHash.TryGetValue(torrent.InfoHash, out TorrentEngineItem? engineItem);
+
+                //Cada fase tiene su propia lógica de reconciliación
+                switch (torrent.Phase)
+                {                    
+                    case TorrentPhase.Queued:
+                        await ReconcileQueuedAsync(torrent, engineItem, cToken);
+                        break;
+                    case TorrentPhase.Downloading:
+                        await ReconcileDownloadingAsync(torrent, engineItem, cToken);
+                        break;
+                    case TorrentPhase.Cancelled:
+                    case TorrentPhase.Failed:
+                        //Datos parciales de una descarga que ya no interesa
+                        await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: true, cToken);
+                        break;
+                    case TorrentPhase.Downloaded:
+                        //Ya terminó y está guardada: solo queda quitarla del motor sin tocar los archivos
+                        await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: false, cToken);
+                        break;
+                }
+            }
+
+            //Lo que el motor tiene y la base de datos no conoce: por ejemplo, un cancelado que se borró antes de que se limpiara.
+            //Si ya estaba completo se conservan los archivos (no se sabe si alguien los necesita).
+            HashSet<string> knownHashes = new HashSet<string>(torrents.Select(t => t.InfoHash), StringComparer.OrdinalIgnoreCase);
+            foreach (TorrentEngineItem orphan in engineByHash.Values.Where(i => !knownHashes.Contains(i.InfoHash)))
+                await RemoveFromEngineAsync(orphan.InfoHash, orphan, deleteFiles: !orphan.IsCompleted, cToken);
+
+            int activeCount = torrents.Count(t => t.Phase is TorrentPhase.Queued or TorrentPhase.Downloading);
+
+            return new TorrentReconcileResult(activeCount, _added, _completed, _failed, _removedFromEngine, _warning);
+        }
+
+        //En cola: se añade al motor (o se adopta si ya estaba, p. ej. si la API se cayó justo tras añadirlo)
+        private async Task ReconcileQueuedAsync(Torrent torrent, TorrentEngineItem? engineItem, CancellationToken cToken)
+        {
+            //Si no está en el motor, se añade.
+            if (engineItem == null)
+            {
+                //No se puede añadir sin magnet
+                if (string.IsNullOrWhiteSpace(torrent.Magnet))
+                {
+                    await MarkFailedAsync(torrent, "El torrent no tiene un enlace magnet que añadir.", cToken);
+                    return;
+                }
+
+                //qBittorrent escribe en el M.2 sin pasar por el marcador de HomeDB: se comprueba aquí que el disco es el correcto
+                try
+                {
+                    _availabilityService.EnsureAvailable(_locationResolver.ResolveDiskKey(_options.DownloadLocationKey), forWrite: true);
+                }
+                catch (StorageLocationUnavailableException ex)
+                {
+                    _warning = $"No se añaden torrents: {ex.Message}";
+                    return;
+                }
+
+                //Se añade al motor en la carpeta de descargas "downloading"
+                string savePath = Path.Combine(_locationResolver.ResolveBasePath(_options.DownloadLocationKey), DownloadingFolderName);
+
+                //Añadir al motor el magnet
+                try
+                {
+                    await _engine.AddMagnetAsync(torrent.Magnet, savePath, cToken);
+                }
+                catch (TorrentEngineRejectedException ex)
+                {
+                    //El motor rechazó el magnet, se marca como fallido y se quita del motor si estaba
+                    await MarkFailedAsync(torrent, ex.Message, cToken);
+                    return;
+                }
+
+                _added++;
+            }
+
+            //Se pasa a fase Downloading: si el motor ya lo tenía, se adopta y se sigue su estado
+            torrent.Phase = TorrentPhase.Downloading;
+            torrent.UpdatedAt = Now();
+            await _torrentRepository.SaveChangesAsync(cToken);
+        }
+
+        //Descargando: se sigue al motor
+        private async Task ReconcileDownloadingAsync(Torrent torrent, TorrentEngineItem? engineItem, CancellationToken cToken)
+        {
+            if (engineItem == null)
+            {
+                //Recién añadido: el motor puede tardar en listarlo
+                if (Now() - torrent.UpdatedAt < MissingFromEngineGracePeriod)
+                    return;
+
+                await MarkFailedAsync(torrent, "El torrent ya no existe en el motor de descargas.", cToken);
+                return;
+            }
+
+            //Un error del motor (disco lleno, archivos que faltan...) termina la descarga; los datos parciales se borran
+            if (engineItem.ErrorMessage != null)
+            {
+                await MarkFailedAsync(torrent, engineItem.ErrorMessage, cToken);
+                await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: true, cToken);
+                return;
+            }
+
+            //Terminado: se guarda primero en la base de datos y después se quita del motor. Si se cae entre medias, la
+            //siguiente pasada ve una fila Downloaded con el torrent aún en el motor y lo quita.
+            if (engineItem.IsCompleted)
+            {
+                torrent.Phase = TorrentPhase.Downloaded;
+                torrent.ResultPath = engineItem.ContentPath;
+                torrent.UpdatedAt = Now();
+                await _torrentRepository.SaveChangesAsync(cToken);
+                _completed++;
+
+                await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: false, cToken);
+                return;
+            }
+
+            //En curso: cuando llegan los metadatos el motor ya conoce el nombre real (el del magnet puede faltar o ser provisional)
+            if (engineItem.SizeBytes != null && !string.IsNullOrWhiteSpace(engineItem.Name))
+            {
+                string name = engineItem.Name.Length > 255 ? engineItem.Name.Substring(0, 255) : engineItem.Name;
+                if (name != torrent.Name)
+                {
+                    torrent.Name = name;
+                    await _torrentRepository.SaveChangesAsync(cToken);
+                }
+            }
+        }
+
+        private async Task MarkFailedAsync(Torrent torrent, string reason, CancellationToken cToken)
+        {
+            torrent.Phase = TorrentPhase.Failed;
+            torrent.ErrorMessage = reason;
+            torrent.UpdatedAt = Now();
+            await _torrentRepository.SaveChangesAsync(cToken);
+            _failed++;
+        }
+
+        //Quita del motor si está; si ya no está, no hay nada que hacer
+        private async Task RemoveFromEngineAsync(string infoHash, TorrentEngineItem? engineItem, bool deleteFiles, CancellationToken cToken)
+        {
+            if (engineItem == null)
+                return;
+
+            //Quita del motor (con deleteFiles también borra lo descargado)
+            await _engine.RemoveAsync(infoHash, deleteFiles, cToken);
+            _removedFromEngine++;
+        }
+
+        private DateTime Now() => _timeProvider.GetUtcNow().UtcDateTime;
+    }
+}

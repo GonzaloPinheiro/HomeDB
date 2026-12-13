@@ -1,4 +1,5 @@
 ﻿using HomeDB.Application.Options;
+using HomeDB.Application.Interfaces;
 using HomeDB.Application.Services;
 using HomeDB.Domain.Interfaces.Repositories;
 using HomeDB.Domain.Interfaces.Services;
@@ -6,7 +7,9 @@ using HomeDB.Infrastructure.Backup;
 using HomeDB.Infrastructure.Repositories;
 using HomeDB.Infrastructure.Services;
 using HomeDB.Infrastructure.Storage;
+using HomeDB.Infrastructure.Torrents;
 using Microsoft.AspNetCore.Http.Features;
+using Microsoft.Extensions.Options;
 
 namespace HomeDB.DependencyInjection
 {
@@ -34,6 +37,7 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<IUploadSessionRepository, UploadSessionRepository>();
             services.AddScoped<IUploadChunkRepository, UploadChunkRepository>();
             services.AddScoped<IBackupAuditRepository, BackupAuditRepository>();
+            services.AddScoped<ITorrentRepository, TorrentRepository>();
 
             // Storage (+validation)
             services.AddOptions<StorageOptions>()
@@ -61,6 +65,7 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<AuthService>();
             services.AddScoped<FilesService>();
             services.AddScoped<FoldersService>();
+            services.AddScoped<ITorrentsService, TorrentsService>();
             services.AddScoped<AuditService>();
             services.AddScoped<StatisticsService>();
             services.AddScoped<StorageStatusService>();
@@ -91,6 +96,27 @@ namespace HomeDB.DependencyInjection
                     .ValidateDataAnnotations()
                     .ValidateOnStart();
             services.AddHostedService<BackupBackgroundService>(); //Background service
+
+            // Conexión con qBittorrent (desactivada por defecto; si se activa exige URL, usuario y contraseña)
+            services.AddOptions<QBittorrentOptions>()
+                    .Bind(configuration.GetSection(QBittorrentOptions.SectionName))
+                    .ValidateDataAnnotations()
+                    .ValidateOnStart();
+
+            // Cliente de qBittorrent: singleton porque guarda la cookie de sesión. Las cookies las gestiona él (UseCookies = false),
+            // y la conexión se renueva cada 2 minutos para no fijar una dirección IP antigua del contenedor.
+            services.AddSingleton<ITorrentEngine>(provider => new QBittorrentClient(
+                new HttpClient(new SocketsHttpHandler { UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(2) })
+                {
+                    Timeout = TimeSpan.FromSeconds(30)
+                },
+                provider.GetRequiredService<IOptions<QBittorrentOptions>>(),
+                provider.GetRequiredService<TimeProvider>()));
+
+            // Reconciliación de la base de datos con qBittorrent (solo actúa si Torrents:QBittorrent:Enabled es true)
+            services.AddSingleton(TimeProvider.System);
+            services.AddScoped<ITorrentReconcilerService, TorrentReconcilerService>();
+            services.AddHostedService<TorrentReconciliationBackgroundService>(); //Background service
 
             // Fallback a fichero para logs que no se pudieron persistir en la base de datos
             services.AddOptions<LogFallbackOptions>()

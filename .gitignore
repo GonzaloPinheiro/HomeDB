@@ -446,3 +446,6 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# Documentación local (no se sube al repositorio)
+Documentacion/

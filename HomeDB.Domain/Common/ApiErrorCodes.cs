@@ -41,6 +41,12 @@ namespace HomeDB.Domain.Common
         StorageLocationUnavailable = 1028,
         StorageLocationFull = 1029,
 
+        //Códigos de error relacionados con los torrents
+        InvalidMagnetLink = 1030,
+        TorrentAlreadyExists = 1031,
+        TorrentNotFound = 1032,
+        TorrentInvalidPhase = 1033,
+
         //Codigos de errores críticos
         InternalError = 9999
     }

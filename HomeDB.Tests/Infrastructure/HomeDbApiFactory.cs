@@ -63,6 +63,11 @@ namespace HomeDB.Tests.Infrastructure
             builder.UseSetting("Storage:Disks:0:Locations:1:IsDefault", "true");
             builder.UseSetting("Storage:Disks:0:Locations:1:SubPath", "temp-uploads");
             builder.UseSetting("Storage:Disks:0:Locations:1:IncludeInBackup", "false");
+            builder.UseSetting("Storage:Disks:0:Locations:2:Key", "torrents");
+            builder.UseSetting("Storage:Disks:0:Locations:2:Usage", "Temp");
+            builder.UseSetting("Storage:Disks:0:Locations:2:IsDefault", "false");
+            builder.UseSetting("Storage:Disks:0:Locations:2:SubPath", "torrents");
+            builder.UseSetting("Storage:Disks:0:Locations:2:IncludeInBackup", "false");
             builder.UseSetting("LogFallback:BasePath", Path.Combine(_storageRootPath, "logs", "failed-logs"));
         }
 

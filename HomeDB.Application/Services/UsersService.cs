@@ -14,14 +14,17 @@ namespace HomeDB.Application.Services
         private readonly AuditService _auditService;
         private readonly IFileItemRepository _fileItemRepository;
         private readonly IFolderRepository _folderRepository;
+        private readonly ITorrentRepository _torrentRepository;
 
         //Constructores
-        public UsersService(IUserRepository userRepository, AuditService auditService, IFileItemRepository fileItemRepository, IFolderRepository folderRepository)
+        public UsersService(IUserRepository userRepository, AuditService auditService, IFileItemRepository fileItemRepository, IFolderRepository folderRepository,
+                            ITorrentRepository torrentRepository)
         {
             _userRepository = userRepository;
             _auditService = auditService;
             _fileItemRepository = fileItemRepository;
             _folderRepository = folderRepository;
+            _torrentRepository = torrentRepository;
         }
 
         //Obtener una lista de usuarios paginada y filtrada según los parámetros de consulta
@@ -134,8 +137,9 @@ namespace HomeDB.Application.Services
             if (targetIsAdmin && targetUserId != requestingUserId)
                 throw new UnauthorizedException(requestingUserId, targetUserId);
 
-            //Comprobar si el usuario tiene archivos o carpetas asociados
-            if (await _fileItemRepository.UserHasFilesAsync(targetUserId, cToken) || await _folderRepository.UserHasFoldersAsync(targetUserId, cToken))
+            //Comprobar si el usuario tiene archivos, carpetas o torrents asociados
+            if (await _fileItemRepository.UserHasFilesAsync(targetUserId, cToken) || await _folderRepository.UserHasFoldersAsync(targetUserId, cToken)
+                || await _torrentRepository.UserHasTorrentsAsync(targetUserId, cToken))
                 throw new UserHasAssociatedDataException(targetUserId);
 
             //Eliminar el usuario de la base de datos

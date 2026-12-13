@@ -23,6 +23,7 @@ namespace HomeDB.Infrastructure.Data
         public DbSet<UploadSession> UploadSessions => Set<UploadSession>(); //Tabla para las sesiones de carga de archivos
         public DbSet<UploadChunk> UploadChunks => Set<UploadChunk>(); //Tabla para los fragmentos de las sesiones de carga de archivos
         public DbSet<BackupAuditEntry> BackupAuditEntries => Set<BackupAuditEntry>(); //Tabla para los registros de auditoría del backup
+        public DbSet<Torrent> Torrents => Set<Torrent>(); //Tabla con las descargas de torrents
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -49,6 +50,20 @@ namespace HomeDB.Infrastructure.Data
                 new Role { Id = 1, RoleName = RolesList.Admin.ToString() },
                 new Role { Id = 2, RoleName = RolesList.User.ToString() }
             );
+
+            //El infohash identifica al torrent: no puede haber dos filas con el mismo
+            modelBuilder.Entity<Torrent>(entity =>
+            {
+                entity.HasIndex(torrent => torrent.InfoHash).IsUnique();
+                entity.Property(torrent => torrent.Phase).HasConversion<string>();
+                entity.Property(torrent => torrent.Type).HasConversion<string>();
+
+                //Un usuario con torrents no se puede borrar (igual que con archivos): los torrents no se borran en cascada
+                entity.HasOne(torrent => torrent.Owner)
+                    .WithMany()
+                    .HasForeignKey(torrent => torrent.OwnerId)
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
 
             //Agregar las tablas de la carpeta "uploads" al esquema "uploads"
             modelBuilder.Entity<UploadSession>(entity =>
