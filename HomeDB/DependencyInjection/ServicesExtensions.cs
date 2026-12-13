@@ -66,6 +66,7 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<FilesService>();
             services.AddScoped<FoldersService>();
             services.AddScoped<ITorrentsService, TorrentsService>();
+            services.AddSingleton<ITorrentProgressStore, TorrentProgressStore>();
             services.AddScoped<AuditService>();
             services.AddScoped<StatisticsService>();
             services.AddScoped<StorageStatusService>();

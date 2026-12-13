@@ -25,6 +25,7 @@ namespace HomeDB.Tests.Unit.Application
         private readonly FakeTorrentEngine _engine = new FakeTorrentEngine();
         private readonly FakeAvailabilityService _availability = new FakeAvailabilityService();
         private readonly FakeTimeProvider _time = new FakeTimeProvider(Now);
+        private readonly TorrentProgressStore _progress = new TorrentProgressStore();
 
         //--- En cola ---
 
@@ -330,6 +331,122 @@ namespace HomeDB.Tests.Unit.Application
             Assert.Equal((HashA, true), Assert.Single(_engine.Removed));
         }
 
+        //--- Progreso en vivo ---
+
+        [Fact]
+        public async Task Reconcile_DownloadingTorrentInProgress_PublishesItsLiveStatus()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(new TorrentEngineItem(HashA, "Ubuntu", 0.4, 5000, 250, false, null, "/x"));
+            TorrentReconcilerService service = CreateService();
+
+            await service.ReconcileAsync(CancellationToken.None);
+
+            TorrentLiveStatus? live = _progress.Get(torrent.Id);
+            Assert.NotNull(live);
+            Assert.Equal(0.4, live.Progress);
+            Assert.Equal(5000, live.SizeBytes);
+            Assert.Equal(250, live.DownloadSpeedBytes);
+        }
+
+        [Fact]
+        public async Task Reconcile_DownloadingTorrentWithoutMetadata_PublishesItWithoutSize()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(new TorrentEngineItem(HashA, "Ubuntu", 0, null, 0, false, null, null));
+            TorrentReconcilerService service = CreateService();
+
+            await service.ReconcileAsync(CancellationToken.None);
+
+            TorrentLiveStatus? live = _progress.Get(torrent.Id);
+            Assert.NotNull(live);
+            Assert.Equal(0, live.Progress);
+            Assert.Null(live.SizeBytes);
+        }
+
+        [Fact]
+        public async Task Reconcile_QueuedTorrentAlreadyInTheEngine_PublishesItsLiveStatus()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Queued);
+            _engine.Items.Add(Item(HashA, progress: 0.1));
+            TorrentReconcilerService service = CreateService();
+
+            await service.ReconcileAsync(CancellationToken.None);
+
+            Assert.NotNull(_progress.Get(torrent.Id));
+        }
+
+        [Fact]
+        public async Task Reconcile_QueuedTorrentJustAddedToTheEngine_HasNoLiveStatusYet()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Queued);
+            TorrentReconcilerService service = CreateService();
+
+            await service.ReconcileAsync(CancellationToken.None);
+
+            Assert.Null(_progress.Get(torrent.Id));
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheTorrentCompletes_ItsLiveStatusDisappears()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Item(HashA, progress: 0.9));
+            await CreateService().ReconcileAsync(CancellationToken.None);
+            Assert.NotNull(_progress.Get(torrent.Id));
+
+            _engine.Items.Clear();
+            _engine.Items.Add(Item(HashA, progress: 1, completed: true));
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloaded, torrent.Phase);
+            Assert.Null(_progress.Get(torrent.Id));
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheTorrentIsMissingFromTheEngine_ItsLiveStatusDisappears()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Item(HashA, progress: 0.5));
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            //Se sigue dentro del periodo de gracia: no falla, pero ya no hay lectura que mostrar
+            torrent.UpdatedAt = Now.UtcDateTime;
+            _engine.Items.Clear();
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, torrent.Phase);
+            Assert.Null(_progress.Get(torrent.Id));
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheEngineIsDown_ClearsTheLiveStatus()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Item(HashA, progress: 0.5));
+            await CreateService().ReconcileAsync(CancellationToken.None);
+            Assert.NotNull(_progress.Get(torrent.Id));
+
+            _engine.GetException = new TorrentEngineException("sin conexión");
+            await Assert.ThrowsAsync<TorrentEngineException>(() => CreateService().ReconcileAsync(CancellationToken.None));
+
+            Assert.Null(_progress.Get(torrent.Id));
+        }
+
+        [Fact]
+        public async Task Reconcile_ClampsOutOfRangeValuesFromTheEngine()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(new TorrentEngineItem(HashA, "Ubuntu", 1.7, 1000, -5, false, null, "/x"));
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            TorrentLiveStatus? live = _progress.Get(torrent.Id);
+            Assert.NotNull(live);
+            Assert.Equal(1, live.Progress);
+            Assert.Equal(0, live.DownloadSpeedBytes);
+        }
+
         //--- Utilidades ---
 
         private Torrent AddTorrent(string infoHash, TorrentPhase phase)
@@ -382,7 +499,7 @@ namespace HomeDB.Tests.Unit.Application
             };
             QBittorrentOptions options = new QBittorrentOptions { Enabled = true, Password = "secreto" };
 
-            return new TorrentReconcilerService(_repository, _engine, new StorageLocationResolver(Options.Create(storage)), _availability,
+            return new TorrentReconcilerService(_repository, _engine, _progress, new StorageLocationResolver(Options.Create(storage)), _availability,
                                                 Options.Create(options), _time);
         }
 

@@ -9,10 +9,12 @@ namespace HomeDB.Application.DTOs
         public string Magnet { get; set; } = string.Empty;
     }
 
-    //DTO para la respuesta con los datos guardados de un torrent
+    //DTO para la respuesta con los datos de un torrent. Los tres últimos campos son la lectura en vivo del motor (solo en memoria):
+    //Progress de 0 a 1, SizeBytes (null hasta tener metadatos) y DownloadSpeedBytes por segundo. Son null si el torrent no está
+    //descargando o no hay lectura (cola, API recién reiniciada, motor sin respuesta).
     public record TorrentResponseDto(int Id, string InfoHash, string Name, TorrentType Type, 
         TorrentPhase Phase, string DestinationLocationKey, string? ErrorMessage, int OwnerId, 
-        DateTime CreatedAt, DateTime UpdatedAt);
+        DateTime CreatedAt, DateTime UpdatedAt, double? Progress = null, long? SizeBytes = null, long? DownloadSpeedBytes = null);
 
     //DTO con los parámetros de paginación para listar torrents (clase: es lo que recibe el controller)
     public class GetTorrentsRequestDto
