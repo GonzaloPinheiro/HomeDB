@@ -23,6 +23,7 @@ namespace HomeDB.Application.Services
         //Variables y objetos globales
         private readonly ITorrentRepository _torrentRepository;
         private readonly ITorrentEngine _engine;
+        private readonly ITorrentProgressStore _progressStore;
         private readonly IStorageLocationResolver _locationResolver;
         private readonly IStorageAvailabilityService _availabilityService;
         private readonly QBittorrentOptions _options;
@@ -35,13 +36,17 @@ namespace HomeDB.Application.Services
         private int _removedFromEngine;
         private string? _warning;
 
+        //Lectura en vivo de los torrents que siguen descargando al terminar la pasada (por id de torrent)
+        private readonly Dictionary<int, TorrentLiveStatus> _liveStatuses = new Dictionary<int, TorrentLiveStatus>();
+
         //Constructores
-        public TorrentReconcilerService(ITorrentRepository torrentRepository, ITorrentEngine engine,
+        public TorrentReconcilerService(ITorrentRepository torrentRepository, ITorrentEngine engine, ITorrentProgressStore progressStore,
                                         IStorageLocationResolver locationResolver, IStorageAvailabilityService availabilityService,
                                         IOptions<QBittorrentOptions> options, TimeProvider timeProvider)
         {
             _torrentRepository = torrentRepository;
             _engine = engine;
+            _progressStore = progressStore;
             _locationResolver = locationResolver;
             _availabilityService = availabilityService;
             _options = options.Value;
@@ -56,7 +61,26 @@ namespace HomeDB.Application.Services
             _failed = 0;
             _removedFromEngine = 0;
             _warning = null;
+            _liveStatuses.Clear();
 
+            try
+            {
+                TorrentReconcileResult result = await ReconcileCoreAsync(cToken);
+
+                //Pasada completa: la foto de progreso pasa a ser la de esta lectura
+                _progressStore.Replace(_liveStatuses);
+                return result;
+            }
+            catch
+            {
+                //Si el motor no responde (o la pasada se corta) el progreso anterior ya no es fiable: mejor no mostrar nada
+                _progressStore.Clear();
+                throw;
+            }
+        }
+
+        private async Task<TorrentReconcileResult> ReconcileCoreAsync(CancellationToken cToken)
+        {
             //Lo que tiene el motor (solo lo etiquetado por HomeDB). Si falla, no se cambia nada.
             IReadOnlyList<TorrentEngineItem> engineItems = await _engine.GetTorrentsAsync(cToken);
 
@@ -154,6 +178,10 @@ namespace HomeDB.Application.Services
             torrent.Phase = TorrentPhase.Downloading;
             torrent.UpdatedAt = Now();
             await _torrentRepository.SaveChangesAsync(cToken);
+
+            //Si se adoptó uno que ya estaba en el motor, ya hay lectura que mostrar
+            if (engineItem != null)
+                _liveStatuses[torrent.Id] = ToLiveStatus(engineItem);
         }
 
         //Descargando: se sigue al motor
@@ -191,7 +219,10 @@ namespace HomeDB.Application.Services
                 return;
             }
 
-            //En curso: cuando llegan los metadatos el motor ya conoce el nombre real (el del magnet puede faltar o ser provisional)
+            //En curso: se guarda la lectura (progreso, velocidad, tamaño) para mostrarla en el GET
+            _liveStatuses[torrent.Id] = ToLiveStatus(engineItem);
+
+            //Cuando llegan los metadatos el motor ya conoce el nombre real (el del magnet puede faltar o ser provisional)
             if (engineItem.SizeBytes != null && !string.IsNullOrWhiteSpace(engineItem.Name))
             {
                 string name = engineItem.Name.Length > 255 ? engineItem.Name.Substring(0, 255) : engineItem.Name;
@@ -221,6 +252,11 @@ namespace HomeDB.Application.Services
             //Quita del motor (con deleteFiles también borra lo descargado)
             await _engine.RemoveAsync(infoHash, deleteFiles, cToken);
             _removedFromEngine++;
+        }
+
+        private static TorrentLiveStatus ToLiveStatus(TorrentEngineItem item)
+        {
+            return new TorrentLiveStatus(Math.Clamp(item.Progress, 0d, 1d), item.SizeBytes, Math.Max(0L, item.DownloadSpeedBytes));
         }
 
         private DateTime Now() => _timeProvider.GetUtcNow().UtcDateTime;

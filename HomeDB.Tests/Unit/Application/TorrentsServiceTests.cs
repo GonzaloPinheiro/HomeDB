@@ -22,6 +22,7 @@ namespace HomeDB.Tests.Unit.Application
         //Variables y objetos
         private readonly FakeTorrentRepository _torrentRepository = new FakeTorrentRepository();
         private readonly FakeAuditLogRepository _auditRepository = new FakeAuditLogRepository();
+        private readonly TorrentProgressStore _progressStore = new TorrentProgressStore();
 
         [Fact]
         public async Task AddMagnetAsync_NewMagnet_CreatesQueuedTorrentInTheMediaLocation()
@@ -131,6 +132,65 @@ namespace HomeDB.Tests.Unit.Application
         }
 
         [Fact]
+        public async Task GetTorrentsAsync_DownloadingTorrentWithLiveStatus_IncludesProgressSpeedAndSize()
+        {
+            _torrentRepository.Torrents.Add(new Torrent { Id = 1, InfoHash = "hash1", Phase = TorrentPhase.Downloading });
+            _progressStore.Replace(new Dictionary<int, TorrentLiveStatus> { [1] = new TorrentLiveStatus(0.25, 4000, 300) });
+            TorrentsService service = CreateService();
+
+            GetTorrentsResponseDto result = await service.GetTorrentsAsync(new GetTorrentsRequestDto(), CancellationToken.None);
+
+            TorrentResponseDto item = Assert.Single(result.Items);
+            Assert.Equal(0.25, item.Progress);
+            Assert.Equal(4000, item.SizeBytes);
+            Assert.Equal(300, item.DownloadSpeedBytes);
+        }
+
+        [Fact]
+        public async Task GetTorrentAsync_DownloadingTorrentWithoutLiveStatus_HasNullLiveFields()
+        {
+            _torrentRepository.Torrents.Add(new Torrent { Id = 1, InfoHash = "hash1", Phase = TorrentPhase.Downloading });
+            TorrentsService service = CreateService();
+
+            TorrentResponseDto result = await service.GetTorrentAsync(1, CancellationToken.None);
+
+            Assert.Null(result.Progress);
+            Assert.Null(result.SizeBytes);
+            Assert.Null(result.DownloadSpeedBytes);
+        }
+
+        [Theory]
+        [InlineData(TorrentPhase.Queued)]
+        [InlineData(TorrentPhase.Downloaded)]
+        [InlineData(TorrentPhase.Cancelled)]
+        [InlineData(TorrentPhase.Failed)]
+        public async Task GetTorrentAsync_NotDownloading_IgnoresAStaleLiveStatus(TorrentPhase phase)
+        {
+            _torrentRepository.Torrents.Add(new Torrent { Id = 1, InfoHash = "hash1", Phase = phase });
+            _progressStore.Replace(new Dictionary<int, TorrentLiveStatus> { [1] = new TorrentLiveStatus(0.5, 1000, 100) });
+            TorrentsService service = CreateService();
+
+            TorrentResponseDto result = await service.GetTorrentAsync(1, CancellationToken.None);
+
+            Assert.Null(result.Progress);
+            Assert.Null(result.SizeBytes);
+            Assert.Null(result.DownloadSpeedBytes);
+        }
+
+        [Fact]
+        public async Task CancelAsync_DownloadingTorrent_ReturnsNoLiveStatus()
+        {
+            _torrentRepository.Torrents.Add(new Torrent { Id = 1, InfoHash = "hash1", Phase = TorrentPhase.Downloading });
+            _progressStore.Replace(new Dictionary<int, TorrentLiveStatus> { [1] = new TorrentLiveStatus(0.5, 1000, 100) });
+            TorrentsService service = CreateService();
+
+            TorrentResponseDto result = await service.CancelAsync(1, CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Cancelled, result.Phase);
+            Assert.Null(result.Progress);
+        }
+
+        [Fact]
         public async Task GetTorrentAsync_UnknownId_ThrowsNotFound()
         {
             TorrentsService service = CreateService();
@@ -235,7 +295,7 @@ namespace HomeDB.Tests.Unit.Application
             });
 
             AuditService auditService = new AuditService(_auditRepository, new FakeCurrentUserService());
-            return new TorrentsService(_torrentRepository, new StorageLocationResolver(options), auditService);
+            return new TorrentsService(_torrentRepository, new StorageLocationResolver(options), auditService, _progressStore);
         }
 
         //Repositorio de torrents en memoria: asigna el Id al añadir y cuenta los SaveChanges

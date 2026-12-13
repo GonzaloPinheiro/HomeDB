@@ -15,13 +15,16 @@ namespace HomeDB.Application.Services
         private readonly ITorrentRepository _torrentRepository;
         private readonly IStorageLocationResolver _locationResolver;
         private readonly AuditService _auditService;
+        private readonly ITorrentProgressStore _progressStore;
 
         //Constructores
-        public TorrentsService(ITorrentRepository torrentRepository, IStorageLocationResolver locationResolver, AuditService auditService)
+        public TorrentsService(ITorrentRepository torrentRepository, IStorageLocationResolver locationResolver, AuditService auditService,
+                               ITorrentProgressStore progressStore)
         {
             _torrentRepository = torrentRepository;
             _locationResolver = locationResolver;
             _auditService = auditService;
+            _progressStore = progressStore;
         }
 
         /// <inheritdoc />
@@ -151,11 +154,15 @@ namespace HomeDB.Application.Services
         }
 
         //Mapeo de la entidad Torrent a TorrentResponseDto
-        private static TorrentResponseDto MapToDto(Torrent torrent)
+        private TorrentResponseDto MapToDto(Torrent torrent)
         {
+            //La lectura en vivo solo tiene sentido mientras descarga: tras cancelar o terminar puede quedar una foto de la pasada anterior
+            TorrentLiveStatus? live = torrent.Phase == TorrentPhase.Downloading ? _progressStore.Get(torrent.Id) : null;
+
             return new TorrentResponseDto(torrent.Id, torrent.InfoHash, torrent.Name, torrent.Type, torrent.Phase,
                                           torrent.DestinationLocationKey, torrent.ErrorMessage, torrent.OwnerId,
-                                          torrent.CreatedAt, torrent.UpdatedAt);
+                                          torrent.CreatedAt, torrent.UpdatedAt,
+                                          live?.Progress, live?.SizeBytes, live?.DownloadSpeedBytes);
         }
     }
 }
