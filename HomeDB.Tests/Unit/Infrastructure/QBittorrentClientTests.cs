@@ -335,7 +335,50 @@ namespace HomeDB.Tests.Unit.Infrastructure
             await client.RemoveAsync(ValidHash, deleteFiles: true, CancellationToken.None);
 
             Assert.DoesNotContain(_handler.Requests, r => r.Path == "/api/v2/torrents/delete");
-            Assert.Equal($"tag=homedb&hashes={ValidHash}", _handler.Requests.Single(r => r.Path == "/api/v2/torrents/info").Query);
+            Assert.Equal("tag=homedb", _handler.Requests.Single(r => r.Path == "/api/v2/torrents/info").Query);
+        }
+
+        [Fact]
+        public async Task RemoveAsync_WhenOnlyOtherTorrentsAreInTheEngine_DoesNothing()
+        {
+            _handler.OnLogin = () => FakeQBittorrentHandler.LoginOk("SID=abc123");
+            _handler.OnInfo = () => FakeQBittorrentHandler.Json(
+                $$"""[{"hash":"{{new string('b', 40)}}","infohash_v1":"{{new string('b', 40)}}","name":"otro","state":"downloading"}]""");
+            QBittorrentClient client = CreateClient();
+
+            await client.RemoveAsync(ValidHash, deleteFiles: true, CancellationToken.None);
+
+            Assert.DoesNotContain(_handler.Requests, r => r.Path == "/api/v2/torrents/delete");
+        }
+
+        //--- Híbridos (v1 + v2): el "hash" del motor es el v2 recortado y el que conoce HomeDB llega en "infohash_v1" ---
+
+        [Fact]
+        public async Task GetTorrentsAsync_HybridTorrent_IsIdentifiedByItsV1Hash()
+        {
+            _handler.OnLogin = () => FakeQBittorrentHandler.LoginOk("SID=abc123");
+            _handler.OnInfo = () => FakeQBittorrentHandler.Json(
+                $$"""[{"hash":"{{new string('d', 40)}}","infohash_v1":"{{ValidHash}}","name":"x","state":"metaDL"}]""");
+            QBittorrentClient client = CreateClient();
+
+            TorrentEngineItem item = Assert.Single(await client.GetTorrentsAsync(CancellationToken.None));
+
+            Assert.Equal(ValidHash, item.InfoHash);
+        }
+
+        [Fact]
+        public async Task RemoveAsync_HybridTorrent_DeletesItWithTheEngineId()
+        {
+            _handler.OnLogin = () => FakeQBittorrentHandler.LoginOk("SID=abc123");
+            _handler.OnInfo = () => FakeQBittorrentHandler.Json(
+                $$"""[{"hash":"{{new string('d', 40)}}","infohash_v1":"{{ValidHash}}","name":"x","state":"downloading"}]""");
+            _handler.OnDelete = () => FakeQBittorrentHandler.Response(HttpStatusCode.OK, string.Empty, null);
+            QBittorrentClient client = CreateClient();
+
+            await client.RemoveAsync(ValidHash, deleteFiles: true, CancellationToken.None);
+
+            RecordedRequest delete = _handler.Requests.Single(r => r.Path == "/api/v2/torrents/delete");
+            Assert.Equal(new string('d', 40), ParseForm(delete.Body)["hashes"]);
         }
 
         [Theory]
