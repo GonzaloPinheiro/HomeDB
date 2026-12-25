@@ -34,17 +34,12 @@ services:
         target: /logs
         bind:
           create_host_path: false
-      # Discos del DAS. Los puntos de montaje del host deben existir ya montados (fstab con nofail).
-      # create_host_path: false evita que Docker cree una carpeta vacía en el M.2 si el disco no está montado.
+      # Discos del DAS: pool1 (pool mergerfs de medios) y hdd2 (backups), montados dentro de /mnt/homedb.
+      # Se enlaza la carpeta común, no cada disco: así el contenedor ve los montajes hechos con la API en marcha.
+      # Crear antes /mnt/homedb (docs/despliegue-almacenamiento.md); create_host_path: false evita que la cree Docker.
       - type: bind
-        source: /mnt/hdd1
-        target: /das/hdd1
-        bind:
-          create_host_path: false
-          propagation: rslave
-      - type: bind
-        source: /mnt/hdd2
-        target: /das/hdd2
+        source: /mnt/homedb
+        target: /das
         bind:
           create_host_path: false
           propagation: rslave

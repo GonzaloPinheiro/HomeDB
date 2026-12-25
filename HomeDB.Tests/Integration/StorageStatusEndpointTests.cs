@@ -50,7 +50,7 @@ namespace HomeDB.Tests.Integration
             Assert.True(testDisk[1].IsDefault);
             Assert.False(testDisk[2].IsDefault);
 
-            //La API de pruebas hereda también los discos de appsettings.json (/das/hdd1 y /das/hdd2), que no existen
+            //La API de pruebas hereda también los discos de appsettings.json (/das/pool1 y /das/hdd2), que no existen
             //aquí: deben salir como no disponibles y sin capacidad, no con la del disco que contiene esa ruta.
             List<StorageLocationStatusDto> missingDisks = locations.Where(l => l.DiskKey != "test").ToList();
             Assert.NotEmpty(missingDisks);
