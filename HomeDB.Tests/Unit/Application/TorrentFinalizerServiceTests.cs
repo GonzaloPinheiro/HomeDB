@@ -277,7 +277,7 @@ namespace HomeDB.Tests.Unit.Application
             };
             IOptions<StorageOptions> storageOptions = Options.Create(storage);
             StorageLocationResolver resolver = new StorageLocationResolver(storageOptions);
-            StorageCapacityService capacity = new StorageCapacityService(storageOptions, _availability, new FakeFileItemRepository(), resolver);
+            StorageCapacityService capacity = new StorageCapacityService(storageOptions, _availability, new UnusedFileItemRepository(), resolver);
             QBittorrentOptions options = new QBittorrentOptions { Enabled = true, Password = "secreto" };
 
             return new TorrentFinalizerService(_repository, _mover, resolver, capacity, Options.Create(options));
@@ -319,22 +319,6 @@ namespace HomeDB.Tests.Unit.Application
             public IReadOnlyList<DiskStatus> CheckAllDisks() => throw new NotSupportedException();
             public DiskStatus? GetCachedStatus(string diskKey) => throw new NotSupportedException();
             public IReadOnlyList<DiskStatus> GetCachedStatuses() => throw new NotSupportedException();
-        }
-
-        //Repositorio de ficheros falso: Media no tiene MaxUsedBytes, así que no debería consultarse
-        private sealed class FakeFileItemRepository : IFileItemRepository
-        {
-            public Task<long> GetUsedBytesByLocationAsync(string locationKey, CancellationToken cToken) => throw new NotSupportedException();
-            public Task AddAsync(FileItem fileItem, CancellationToken cToken) => throw new NotSupportedException();
-            public Task<FileItem?> GetByIdAsync(int id, CancellationToken cToken, bool asNoTracking = true) => throw new NotSupportedException();
-            public Task<(IEnumerable<FileItem> Items, int TotalCount)> SearchFileAsync(string? fileName, int ownerId, int? folderId, string? contentType,
-                long? minSizeBytes, long? maxSizeBytes, DateTime? uploadedFrom, DateTime? uploadedTo, int pageNumber, int pageSize, CancellationToken cToken)
-                => throw new NotSupportedException();
-            public Task<IEnumerable<FileItem>> GetByOwnerAndFolderAsync(int ownerId, int? folderId, CancellationToken cToken) => throw new NotSupportedException();
-            public Task<(int TotalFiles, long TotalSizeBytes, int TotalFolders)> GetUserStatsAsync(int ownerId, CancellationToken cToken) => throw new NotSupportedException();
-            public void DeleteFile(FileItem fileItem) => throw new NotSupportedException();
-            public Task<bool> UserHasFilesAsync(int ownerId, CancellationToken cToken) => throw new NotSupportedException();
-            public Task SaveChangesAsync(CancellationToken cToken) => throw new NotSupportedException();
         }
 
         //Repositorio en memoria: las entidades son las mismas que ve el test, así que sus cambios se ven directamente

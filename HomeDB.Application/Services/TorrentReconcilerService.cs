@@ -26,6 +26,7 @@ namespace HomeDB.Application.Services
         private readonly ITorrentProgressStore _progressStore;
         private readonly IStorageLocationResolver _locationResolver;
         private readonly IStorageAvailabilityService _availabilityService;
+        private readonly StorageCapacityService _capacityService;
         private readonly QBittorrentOptions _options;
         private readonly TimeProvider _timeProvider;
 
@@ -36,19 +37,25 @@ namespace HomeDB.Application.Services
         private int _removedFromEngine;
         private string? _warning;
 
+        //Espacio que ya cuentan como ocupado las descargas revisadas en la pasada: lo que les falta en el disco de descargas
+        //y su tamaño completo en el de destino. Así dos descargas no cuentan con el mismo espacio libre.
+        private long _reservedDownloadBytes;
+        private long _reservedDestinationBytes;
+
         //Lectura en vivo de los torrents que siguen descargando al terminar la pasada (por id de torrent)
         private readonly Dictionary<int, TorrentLiveStatus> _liveStatuses = new Dictionary<int, TorrentLiveStatus>();
 
         //Constructores
         public TorrentReconcilerService(ITorrentRepository torrentRepository, ITorrentEngine engine, ITorrentProgressStore progressStore,
                                         IStorageLocationResolver locationResolver, IStorageAvailabilityService availabilityService,
-                                        IOptions<QBittorrentOptions> options, TimeProvider timeProvider)
+                                        StorageCapacityService capacityService, IOptions<QBittorrentOptions> options, TimeProvider timeProvider)
         {
             _torrentRepository = torrentRepository;
             _engine = engine;
             _progressStore = progressStore;
             _locationResolver = locationResolver;
             _availabilityService = availabilityService;
+            _capacityService = capacityService;
             _options = options.Value;
             _timeProvider = timeProvider;
         }
@@ -61,6 +68,8 @@ namespace HomeDB.Application.Services
             _failed = 0;
             _removedFromEngine = 0;
             _warning = null;
+            _reservedDownloadBytes = 0;
+            _reservedDestinationBytes = 0;
             _liveStatuses.Clear();
 
             try
@@ -94,8 +103,9 @@ namespace HomeDB.Application.Services
             //Lo que dice la base de datos
             List<Torrent> torrents = await _torrentRepository.GetForReconciliationAsync(engineByHash.Keys.ToList(), cToken);
 
-            //Se recorre la lista de torrents de la base de datos y se hace coincidir con el motor
-            foreach (Torrent torrent in torrents)
+            //Se recorre la lista de torrents de la base de datos y se hace coincidir con el motor. El orden importa para el
+            //espacio: quien lleva más tiempo en su fase lo reserva primero
+            foreach (Torrent torrent in torrents.OrderBy(t => t.UpdatedAt))
             {
                 //Se busca el torrent en el motor (puede no estar, p. ej. si se borró o si aún no ha terminado de añadirse)
                 engineByHash.TryGetValue(torrent.InfoHash, out TorrentEngineItem? engineItem);
@@ -230,10 +240,7 @@ namespace HomeDB.Application.Services
                 return;
             }
 
-            //En curso: se guarda la lectura (progreso, velocidad, tamaño) para mostrarla en el GET
-            _liveStatuses[torrent.Id] = ToLiveStatus(engineItem);
-
-            //Cuando llegan los metadatos el motor ya conoce el nombre real (el del magnet puede faltar o ser provisional)
+            //En curso. Cuando llegan los metadatos el motor ya conoce el nombre real (el del magnet puede faltar o ser provisional)
             if (engineItem.SizeBytes != null && !string.IsNullOrWhiteSpace(engineItem.Name))
             {
                 string name = engineItem.Name.Length > 255 ? engineItem.Name.Substring(0, 255) : engineItem.Name;
@@ -242,6 +249,61 @@ namespace HomeDB.Application.Services
                     torrent.Name = name;
                     await _torrentRepository.SaveChangesAsync(cToken);
                 }
+            }
+
+            //Con el tamaño conocido se comprueba que cabe; si no, se descarta y se borra lo descargado a medias
+            if (engineItem.SizeBytes != null)
+            {
+                string? noSpaceReason = await ReserveSpaceAsync(torrent, engineItem.SizeBytes.Value, engineItem.Progress, cToken);
+                if (noSpaceReason != null)
+                {
+                    await MarkFailedAsync(torrent, noSpaceReason, cToken);
+                    await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: true, cToken);
+                    return;
+                }
+            }
+
+            //Se guarda la lectura (progreso, velocidad, tamaño) para mostrarla en el GET
+            _liveStatuses[torrent.Id] = ToLiveStatus(engineItem);
+        }
+
+        //Comprueba que la descarga cabe en el disco de descargas y en el de destino, contando lo reservado por las anteriores.
+        //Si cabe, reserva su espacio y devuelve null; si no, devuelve el motivo.
+        private async Task<string?> ReserveSpaceAsync(Torrent torrent, long sizeBytes, double progress, CancellationToken cToken)
+        {
+            //En el disco de descargas solo cuenta lo que falta: lo ya descargado ya no está libre
+            long downloadBytes = _reservedDownloadBytes + (long)(sizeBytes * (1 - progress));
+            if (!await FitsAsync(_options.DownloadLocationKey, downloadBytes, cToken))
+                return "No cabe en el disco de descargas.";
+
+            //En el destino cuenta entero. Si es el mismo disco no se comprueba: allí solo se renombra
+            long destinationBytes = _reservedDestinationBytes + sizeBytes;
+            bool sameDisk = _locationResolver.ResolveDiskKey(_options.DownloadLocationKey) ==
+                            _locationResolver.ResolveDiskKey(torrent.DestinationLocationKey);
+            if (!sameDisk && !await FitsAsync(torrent.DestinationLocationKey, destinationBytes, cToken))
+                return "No cabe en el disco de destino.";
+
+            _reservedDownloadBytes = downloadBytes;
+            _reservedDestinationBytes = destinationBytes;
+            return null;
+        }
+
+        //Si el disco no está disponible no se puede saber: se da por bueno para no descartar descargas por un disco ausente
+        private async Task<bool> FitsAsync(string locationKey, long bytes, CancellationToken cToken)
+        {
+            try
+            {
+                await _capacityService.EnsureFitsAsync(locationKey, bytes, cToken);
+                return true;
+            }
+            catch (StorageLocationFullException)
+            {
+                return false;
+            }
+            catch (StorageLocationUnavailableException ex)
+            {
+                _warning ??= $"No se puede comprobar el espacio de los torrents: {ex.Message}";
+                return true;
             }
         }
 

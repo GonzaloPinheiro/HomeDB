@@ -35,8 +35,12 @@
 - `MinFreeBytes` es del disco. `MaxUsedBytes`, solo en ubicaciones Personal.
 
 ## Torrents
-- qBittorrent descarga en la ubicación `Torrents:QBittorrent:DownloadLocationKey`. Antes solo
-  se comprueba que el disco esté disponible, no que haya espacio.
+- qBittorrent descarga en la ubicación `Torrents:QBittorrent:DownloadLocationKey`. Antes de
+  añadirlo solo se comprueba que el disco esté disponible (un magnet no dice cuánto pesa).
+- Con el tamaño conocido, cada pasada de `TorrentReconcilerService` comprueba que cabe lo que
+  falta en el disco de descargas y el tamaño entero en el de destino (si es otro disco), sumando
+  las descargas anteriores. Si no cabe: `Failed` y se borran los datos parciales. Un disco que
+  no está disponible no descarta nada.
 - Al terminar, `TorrentFinalizerService` mueve el resultado a la carpeta `torrents` de la
   ubicación de destino.
 - Mismo disco: renombrado. Distinto disco: `EnsureFitsAsync`, copia a `.partial`, compara
