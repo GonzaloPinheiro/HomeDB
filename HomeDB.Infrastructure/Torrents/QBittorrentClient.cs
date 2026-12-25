@@ -90,16 +90,19 @@ namespace HomeDB.Infrastructure.Torrents
 
             string hash = infoHash.ToLowerInvariant();
 
-            //Solo se borra lo que añadió HomeDB: si no está (o no lleva la etiqueta) no hay nada que quitar
-            List<QBittorrentTorrentInfo> existing = await GetInfoAsync($"tag={HomeDbTag}&hashes={hash}", cToken);
-            if (existing.Count == 0)
+            //Solo se borra lo que añadió HomeDB: si no está (o no lleva la etiqueta) no hay nada que quitar. No se puede filtrar
+            //con "hashes" en la consulta porque qBittorrent identifica un híbrido por su hash v2, no por el que conoce HomeDB
+            List<QBittorrentTorrentInfo> tagged = await GetInfoAsync($"tag={HomeDbTag}", cToken);
+            QBittorrentTorrentInfo? existing = tagged.FirstOrDefault(t => HomeDbHash(t) == hash);
+            if (string.IsNullOrEmpty(existing?.Hash))
                 return;
 
             Func<HttpRequestMessage> build = () => new HttpRequestMessage(HttpMethod.Post, BuildUri("/api/v2/torrents/delete"))
             {
                 Content = new FormUrlEncodedContent(new Dictionary<string, string>
                 {
-                    ["hashes"] = hash,
+                    //Para borrar hay que usar el identificador del motor
+                    ["hashes"] = existing.Hash,
                     ["deleteFiles"] = deleteFiles ? "true" : "false"
                 })
             };
@@ -293,6 +296,14 @@ namespace HomeDB.Infrastructure.Torrents
             return new Uri(new Uri(_options.BaseUrl.TrimEnd('/') + "/"), pathAndQuery.TrimStart('/'));
         }
 
+        //El hash por el que HomeDB conoce un torrent: el v1 (el que viene en el magnet). En los híbridos (v1 + v2) el
+        //identificador "hash" de qBittorrent es el v2 recortado; el v1 llega aparte en "infohash_v1"
+        private static string HomeDbHash(QBittorrentTorrentInfo info)
+        {
+            string hash = string.IsNullOrWhiteSpace(info.InfoHashV1) ? info.Hash ?? string.Empty : info.InfoHashV1;
+            return hash.ToLowerInvariant();
+        }
+
         //Traduce el estado de qBittorrent al del dominio
         private static TorrentEngineItem MapToItem(QBittorrentTorrentInfo info)
         {
@@ -311,7 +322,7 @@ namespace HomeDB.Infrastructure.Torrents
             };
 
             return new TorrentEngineItem(
-                (info.Hash ?? string.Empty).ToLowerInvariant(),
+                HomeDbHash(info),
                 info.Name ?? string.Empty,
                 Math.Clamp(info.Progress, 0d, 1d),
                 metadataPending ? null : info.Size,
@@ -325,6 +336,7 @@ namespace HomeDB.Infrastructure.Torrents
         private sealed class QBittorrentTorrentInfo
         {
             [JsonPropertyName("hash")] public string? Hash { get; set; }
+            [JsonPropertyName("infohash_v1")] public string? InfoHashV1 { get; set; }
             [JsonPropertyName("name")] public string? Name { get; set; }
             [JsonPropertyName("progress")] public double Progress { get; set; }
             [JsonPropertyName("size")] public long Size { get; set; }

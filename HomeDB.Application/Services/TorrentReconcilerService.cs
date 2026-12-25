@@ -93,7 +93,6 @@ namespace HomeDB.Application.Services
             //Lo que tiene el motor (solo lo etiquetado por HomeDB). Si falla, no se cambia nada.
             IReadOnlyList<TorrentEngineItem> engineItems = await _engine.GetTorrentsAsync(cToken);
 
-            // Se indexa por infohash para poder buscarlo rápido
             Dictionary<string, TorrentEngineItem> engineByHash = new Dictionary<string, TorrentEngineItem>(StringComparer.OrdinalIgnoreCase);
 
             //Se indexa por infohash para poder buscarlo rápido
@@ -178,7 +177,7 @@ namespace HomeDB.Application.Services
                 }
                 catch (TorrentEngineRejectedException ex)
                 {
-                    //El motor rechazó el magnet, se marca como fallido y se quita del motor si estaba
+                    //El motor rechazó el magnet: se marca como fallido
                     await MarkFailedAsync(torrent, ex.Message, cToken);
                     return;
                 }
