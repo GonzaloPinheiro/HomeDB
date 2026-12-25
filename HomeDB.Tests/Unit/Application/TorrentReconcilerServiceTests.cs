@@ -476,7 +476,170 @@ namespace HomeDB.Tests.Unit.Application
             Assert.Equal(0, live.DownloadSpeedBytes);
         }
 
+        //--- Espacio (m2-1 tiene MinFreeBytes = 5000; el HDD, 0) ---
+
+        [Fact]
+        public async Task Reconcile_WhenOnlyWhatIsMissingFitsInTheDownloadDisk_KeepsDownloading()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Sized(HashA, 100_000, progress: 0.99)); //Faltan unos 1000 y hay 1500 utilizables
+            _availability.FreeBytes["m2-1"] = 6500;
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, torrent.Phase);
+            Assert.Empty(_engine.Removed);
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheTorrentDoesNotFitInTheDownloadDisk_FailsItAndRemovesItsData()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Sized(HashA, 12_000, progress: 0));
+            _availability.FreeBytes["m2-1"] = 16_000; //11000 utilizables
+
+            TorrentReconcileResult result = await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Failed, torrent.Phase);
+            Assert.Equal("No cabe en el disco de descargas.", torrent.ErrorMessage);
+            Assert.Equal((HashA, true), Assert.Single(_engine.Removed));
+            Assert.Equal(1, result.Failed);
+            Assert.Equal(0, result.ActiveCount);
+            Assert.Null(_progress.Get(torrent.Id));
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenFreeSpaceDropsMidDownload_FailsTheTorrent()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Sized(HashA, 10_000, progress: 0.5));
+            await CreateService().ReconcileAsync(CancellationToken.None);
+            Assert.Equal(TorrentPhase.Downloading, torrent.Phase);
+
+            _availability.FreeBytes["m2-1"] = 6000;
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Failed, torrent.Phase);
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTwoTorrentsDoNotFitTogether_FailsTheOneThatStartedLater()
+        {
+            //El de Id más alto empezó antes: manda la antigüedad, no el Id
+            Torrent later = AddTorrent(HashB, TorrentPhase.Downloading);
+            Torrent earlier = AddTorrent(HashA, TorrentPhase.Downloading);
+            earlier.UpdatedAt = later.UpdatedAt.AddHours(-1);
+            _engine.Items.Add(Sized(HashA, 10_000, progress: 0.4)); //Le faltan 6000
+            _engine.Items.Add(Sized(HashB, 12_000, progress: 0));   //Le faltan 12000
+            _availability.FreeBytes["m2-1"] = 20_000;                //15000 utilizables
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, earlier.Phase);
+            Assert.Equal(TorrentPhase.Failed, later.Phase);
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheTorrentDoesNotFitInTheDestination_FailsIt()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Sized(HashA, 10_000, progress: 0.9)); //En el destino cuenta entero
+            _availability.FreeBytes["hdd1"] = 5000;
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Failed, torrent.Phase);
+            Assert.Equal("No cabe en el disco de destino.", torrent.ErrorMessage);
+            Assert.Equal((HashA, true), Assert.Single(_engine.Removed));
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTwoTorrentsDoNotFitTogetherInTheDestination_FailsTheSecond()
+        {
+            Torrent first = AddTorrent(HashA, TorrentPhase.Downloading);
+            Torrent second = AddTorrent(HashB, TorrentPhase.Downloading);
+            _engine.Items.Add(Sized(HashA, 8000, progress: 0.5));
+            _engine.Items.Add(Sized(HashB, 9000, progress: 0.5));
+            _availability.FreeBytes["hdd1"] = 15_000;
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, first.Phase);
+            Assert.Equal(TorrentPhase.Failed, second.Phase);
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheDestinationIsTheDownloadDisk_DoesNotCountTheSizeTwice()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            torrent.DestinationLocationKey = "media-m2";
+            _engine.Items.Add(Sized(HashA, 10_000, progress: 0.9));
+            _availability.FreeBytes["m2-1"] = 7000; //Cabe lo que falta (1000), no el tamaño entero
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, torrent.Phase);
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheDestinationDiskIsUnavailable_KeepsDownloadingWithAWarning()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Sized(HashA, 10_000, progress: 0.5));
+            _availability.UnavailableDisk = "hdd1";
+
+            TorrentReconcileResult result = await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, torrent.Phase);
+            Assert.Empty(_engine.Removed);
+            Assert.NotNull(result.Warning);
+        }
+
+        [Fact]
+        public async Task Reconcile_WhenTheDownloadDiskCapacityCannotBeRead_FailsNothing()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Sized(HashA, 10_000, progress: 0.5));
+            _availability.UnavailableDisk = "m2-1";
+
+            TorrentReconcileResult result = await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, torrent.Phase);
+            Assert.Empty(_engine.Removed);
+            Assert.NotNull(result.Warning);
+        }
+
+        [Fact]
+        public async Task Reconcile_TorrentWithoutMetadata_IsNotCheckedForSpace()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(new TorrentEngineItem(HashA, "Ubuntu", 0, null, 0, false, null, null));
+            _availability.FreeBytes["m2-1"] = 0;
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Downloading, torrent.Phase);
+        }
+
+        [Fact]
+        public async Task Reconcile_CompletedTorrentWithoutFreeSpace_StillGoesToMoving()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Item(HashA, progress: 1, completed: true));
+            _availability.FreeBytes["m2-1"] = 0;
+            _availability.FreeBytes["hdd1"] = 0;
+
+            await CreateService().ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Moving, torrent.Phase);
+        }
+
         //--- Utilidades ---
+
+        private static TorrentEngineItem Sized(string infoHash, long sizeBytes, double progress)
+        {
+            return new TorrentEngineItem(infoHash, "Ubuntu", progress, sizeBytes, 0, false, null, "/x");
+        }
 
         private Torrent AddTorrent(string infoHash, TorrentPhase phase)
         {
@@ -510,10 +673,11 @@ namespace HomeDB.Tests.Unit.Application
                 {
                     new DiskOptions
                     {
-                        Key = "m2-1", Path = "/storage", StartupPolicy = DiskStartupPolicy.Required,
+                        Key = "m2-1", Path = "/storage", StartupPolicy = DiskStartupPolicy.Required, MinFreeBytes = 5000,
                         Locations = new List<StorageLocationOptions>
                         {
-                            new StorageLocationOptions { Key = "torrents", Usage = LocationUsage.Temp, IsDefault = false, SubPath = "torrents" }
+                            new StorageLocationOptions { Key = "torrents", Usage = LocationUsage.Temp, IsDefault = false, SubPath = "torrents" },
+                            new StorageLocationOptions { Key = "media-m2", Usage = LocationUsage.Media, IsDefault = false, SubPath = "media" }
                         }
                     },
                     new DiskOptions
@@ -528,7 +692,11 @@ namespace HomeDB.Tests.Unit.Application
             };
             QBittorrentOptions options = new QBittorrentOptions { Enabled = true, Password = "secreto" };
 
-            return new TorrentReconcilerService(_repository, _engine, _progress, new StorageLocationResolver(Options.Create(storage)), _availability,
+            IOptions<StorageOptions> storageOptions = Options.Create(storage);
+            StorageLocationResolver resolver = new StorageLocationResolver(storageOptions);
+            StorageCapacityService capacity = new StorageCapacityService(storageOptions, _availability, new UnusedFileItemRepository(), resolver);
+
+            return new TorrentReconcilerService(_repository, _engine, _progress, resolver, _availability, capacity,
                                                 Options.Create(options), _time);
         }
 
@@ -582,10 +750,12 @@ namespace HomeDB.Tests.Unit.Application
             }
         }
 
-        //Disponibilidad falsa: el disco indicado en UnavailableDisk lanza StorageLocationUnavailableException
+        //Disponibilidad falsa: el disco indicado en UnavailableDisk lanza StorageLocationUnavailableException y no da capacidad.
+        //FreeBytes indica lo libre en cada disco; los que no aparecen tienen de sobra.
         private sealed class FakeAvailabilityService : IStorageAvailabilityService
         {
             public string? UnavailableDisk { get; set; }
+            public Dictionary<string, long> FreeBytes { get; } = new Dictionary<string, long>();
 
             public void EnsureAvailable(string diskKey, bool forWrite)
             {
@@ -595,7 +765,14 @@ namespace HomeDB.Tests.Unit.Application
 
             public DiskStatus CheckDisk(string diskKey) => throw new NotSupportedException();
             public IReadOnlyList<DiskStatus> CheckAllDisks() => throw new NotSupportedException();
-            public DiskCapacity? GetCapacity(string diskKey) => throw new NotSupportedException();
+            public DiskCapacity? GetCapacity(string diskKey)
+            {
+                if (diskKey == UnavailableDisk)
+                    return null;
+
+                return new DiskCapacity(1_000_000, FreeBytes.TryGetValue(diskKey, out long free) ? free : 1_000_000);
+            }
+
             public DiskStatus? GetCachedStatus(string diskKey) => throw new NotSupportedException();
             public IReadOnlyList<DiskStatus> GetCachedStatuses() => throw new NotSupportedException();
         }
