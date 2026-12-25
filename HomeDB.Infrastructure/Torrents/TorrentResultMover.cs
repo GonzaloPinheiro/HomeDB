@@ -5,7 +5,7 @@ using HomeDB.Domain.Interfaces.Services;
 namespace HomeDB.Infrastructure.Torrents
 {
     //Mueve lo descargado (archivo o carpeta) del disco de descargas a su destino. Ver ITorrentResultMover.
-    //Reglas que no se pueden saltar (CLAUDE.md, almacenamiento multi-ubicación): nunca crear una carpeta ni escribir en un disco
+    //Reglas que no se pueden saltar (docs/almacenamiento.md): nunca crear una carpeta ni escribir en un disco
     //antes de comprobar que está disponible (con el disco ausente se escribiría en el disco principal), y nunca dejar
     //en el destino algo a medias con el nombre definitivo.
     public class TorrentResultMover : ITorrentResultMover
