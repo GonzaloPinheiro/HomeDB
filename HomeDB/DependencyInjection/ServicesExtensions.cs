@@ -119,6 +119,11 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<ITorrentReconcilerService, TorrentReconcilerService>();
             services.AddHostedService<TorrentReconciliationBackgroundService>(); //Background service
 
+            // Movimiento de lo descargado a su destino (corre aunque qBittorrent esté desactivado: lo ya descargado debe poder terminar)
+            services.AddScoped<ITorrentResultMover, TorrentResultMover>();
+            services.AddScoped<ITorrentFinalizerService, TorrentFinalizerService>();
+            services.AddHostedService<TorrentFinalizationBackgroundService>(); //Background service
+
             // Fallback a fichero para logs que no se pudieron persistir en la base de datos
             services.AddOptions<LogFallbackOptions>()
                     .Bind(configuration.GetSection("LogFallback"))

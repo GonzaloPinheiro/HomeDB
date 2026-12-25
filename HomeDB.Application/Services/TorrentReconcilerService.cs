@@ -114,8 +114,10 @@ namespace HomeDB.Application.Services
                         //Datos parciales de una descarga que ya no interesa
                         await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: true, cToken);
                         break;
+                    case TorrentPhase.Moving:
                     case TorrentPhase.Downloaded:
-                        //Ya terminó y está guardada: solo queda quitarla del motor sin tocar los archivos
+                        //Ya terminó: solo queda quitarla del motor sin tocar los archivos (un Moving solo está aún en el motor
+                        //si la API se cayó entre guardar la fase y quitarlo; el movimiento de los archivos lo hace otro servicio)
                         await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: false, cToken);
                         break;
                 }
@@ -206,10 +208,19 @@ namespace HomeDB.Application.Services
             }
 
             //Terminado: se guarda primero en la base de datos y después se quita del motor. Si se cae entre medias, la
-            //siguiente pasada ve una fila Downloaded con el torrent aún en el motor y lo quita.
+            //siguiente pasada ve una fila Moving con el torrent aún en el motor y lo quita. Pasa a Moving, no a Downloaded:
+            //los archivos siguen en el disco de descargas y ITorrentFinalizerService los moverá a su destino.
             if (engineItem.IsCompleted)
             {
-                torrent.Phase = TorrentPhase.Downloaded;
+                //Sin ruta no hay nada que mover. No debería pasar; se deja constancia y se limpia el motor sin borrar archivos
+                if (string.IsNullOrWhiteSpace(engineItem.ContentPath))
+                {
+                    await MarkFailedAsync(torrent, "El motor no indicó dónde quedaron los archivos descargados.", cToken);
+                    await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: false, cToken);
+                    return;
+                }
+
+                torrent.Phase = TorrentPhase.Moving;
                 torrent.ResultPath = engineItem.ContentPath;
                 torrent.UpdatedAt = Now();
                 await _torrentRepository.SaveChangesAsync(cToken);

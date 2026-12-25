@@ -38,7 +38,8 @@ namespace HomeDB.Application.Interfaces
         /// que haya dejado en la ubicación de destino.
         /// </summary>
         /// <exception cref="TorrentNotFoundException">No existe el torrent.</exception>
-        /// <exception cref="TorrentInvalidPhaseException">El torrent sigue en cola o descargando: hay que cancelarlo antes.</exception>
+        /// <exception cref="TorrentInvalidPhaseException">El torrent sigue en cola, descargando o moviéndose a su destino (Moving):
+        /// en cola o descargando hay que cancelarlo antes; moviéndose hay que esperar a que termine.</exception>
         Task<TorrentResponseDto> DeleteAsync(int torrentId, CancellationToken cToken);
     }
 }

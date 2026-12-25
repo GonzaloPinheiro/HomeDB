@@ -159,17 +159,18 @@ namespace HomeDB.Tests.Unit.Application
         }
 
         [Fact]
-        public async Task Reconcile_CompletedTorrent_IsSavedAsDownloadedBeforeBeingRemovedFromTheEngineKeepingItsFiles()
+        public async Task Reconcile_CompletedTorrent_IsSavedAsMovingBeforeBeingRemovedFromTheEngineKeepingItsFiles()
         {
             Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
             _engine.Items.Add(Item(HashA, progress: 1, completed: true, contentPath: "/storage/torrents/downloading/Ubuntu"));
-            _engine.OnRemove = () => Assert.Equal(TorrentPhase.Downloaded, torrent.Phase); //Ya está guardado cuando se quita
+            _engine.OnRemove = () => Assert.Equal(TorrentPhase.Moving, torrent.Phase); //Ya está guardado cuando se quita
             _engine.SaveCountOnRemove = () => _repository.SaveCount;
             TorrentReconcilerService service = CreateService();
 
             TorrentReconcileResult result = await service.ReconcileAsync(CancellationToken.None);
 
-            Assert.Equal(TorrentPhase.Downloaded, torrent.Phase);
+            //Los archivos siguen en el disco de descargas: los mueve ITorrentFinalizerService, que lo dejará en Downloaded
+            Assert.Equal(TorrentPhase.Moving, torrent.Phase);
             Assert.Equal("/storage/torrents/downloading/Ubuntu", torrent.ResultPath);
             (string hash, bool deleteFiles) = Assert.Single(_engine.Removed);
             Assert.Equal(HashA, hash);
@@ -177,6 +178,34 @@ namespace HomeDB.Tests.Unit.Application
             Assert.True(_engine.SaveCountAtRemove >= 1);
             Assert.Equal(1, result.Completed);
             Assert.Equal(0, result.ActiveCount);
+        }
+
+        [Fact]
+        public async Task Reconcile_CompletedTorrentWithoutContentPath_MarksItFailedAndKeepsTheFiles()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Downloading);
+            _engine.Items.Add(Item(HashA, progress: 1, completed: true, contentPath: null));
+            TorrentReconcilerService service = CreateService();
+
+            TorrentReconcileResult result = await service.ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal(TorrentPhase.Failed, torrent.Phase);
+            Assert.NotNull(torrent.ErrorMessage);
+            Assert.Equal((HashA, false), Assert.Single(_engine.Removed));
+            Assert.Equal(1, result.Failed);
+        }
+
+        [Fact]
+        public async Task Reconcile_MovingTorrentStillInTheEngine_IsRemovedKeepingItsFilesAndStaysMoving()
+        {
+            Torrent torrent = AddTorrent(HashA, TorrentPhase.Moving);
+            _engine.Items.Add(Item(HashA, progress: 1, completed: true));
+            TorrentReconcilerService service = CreateService();
+
+            await service.ReconcileAsync(CancellationToken.None);
+
+            Assert.Equal((HashA, false), Assert.Single(_engine.Removed));
+            Assert.Equal(TorrentPhase.Moving, torrent.Phase);
         }
 
         [Fact]
@@ -399,7 +428,7 @@ namespace HomeDB.Tests.Unit.Application
             _engine.Items.Add(Item(HashA, progress: 1, completed: true));
             await CreateService().ReconcileAsync(CancellationToken.None);
 
-            Assert.Equal(TorrentPhase.Downloaded, torrent.Phase);
+            Assert.Equal(TorrentPhase.Moving, torrent.Phase);
             Assert.Null(_progress.Get(torrent.Id));
         }
 
@@ -586,6 +615,8 @@ namespace HomeDB.Tests.Unit.Application
                     .ToList();
                 return Task.FromResult(result);
             }
+
+            public Task<List<Torrent>> GetByPhaseAsync(TorrentPhase phase, CancellationToken cToken) => throw new NotSupportedException();
 
             public Task SaveChangesAsync(CancellationToken cToken)
             {

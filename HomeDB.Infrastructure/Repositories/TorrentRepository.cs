@@ -79,6 +79,16 @@ namespace HomeDB.Infrastructure.Repositories
                 .OrderBy(t => t.Id)
                 .ToListAsync(cToken);
         }
+
+        //Torrents en una fase concreta (con seguimiento: el servicio los modifica). El más antiguo primero
+        public Task<List<Torrent>> GetByPhaseAsync(TorrentPhase phase, CancellationToken cToken)
+        {
+            return _context.Torrents
+                .Where(t => t.Phase == phase)
+                .OrderBy(t => t.UpdatedAt)
+                .ThenBy(t => t.Id)
+                .ToListAsync(cToken);
+        }
         #endregion
 
         //Comprueba si un usuario tiene torrents asociados en la base de datos

@@ -1,3 +1,4 @@
+using HomeDB.Domain.Common.Enums;
 using HomeDB.Domain.Entities;
 
 namespace HomeDB.Domain.Interfaces.Repositories
@@ -30,6 +31,11 @@ namespace HomeDB.Domain.Interfaces.Repositories
         /// en cola, descargando o cancelados, más cualquiera (en la fase que esté) cuyo infohash esté en la lista recibida.
         /// </summary>
         Task<List<Torrent>> GetForReconciliationAsync(IReadOnlyCollection<string> engineInfoHashes, CancellationToken cToken);
+
+        /// <summary>
+        /// Retorna, con seguimiento de cambios, los torrents que están en la fase indicada, del que lleva más tiempo en ella al más reciente.
+        /// </summary>
+        Task<List<Torrent>> GetByPhaseAsync(TorrentPhase phase, CancellationToken cToken);
 
         /// <summary>
         /// Comprueba si el usuario tiene torrents asociados en la base de datos
