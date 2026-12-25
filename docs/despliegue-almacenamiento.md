@@ -11,22 +11,29 @@ Valores actuales de [`docker-compose.yml`](../docker-compose.yml) y [`HomeDB/app
 | Clave de disco | Host (Pi) | Contenedor | Política | Ubicaciones |
 | --- | --- | --- | --- | --- |
 | `m2-1` | `/srv/homedb/storage` | `/storage` | `Required` | `main` (Personal, `files`), `temp` (Temp, `temp-uploads`), `torrents` (Temp, `torrents`, no por defecto: descargas de torrents en curso) |
-| `hdd1` | `/mnt/hdd1` | `/das/hdd1` | `Optional` | `media` (Media, `media`) |
-| `hdd2` | `/mnt/hdd2` | `/das/hdd2` | `Optional` | `backups` (Backups, `backups`) |
+| `pool1` | `/mnt/homedb/pool1` (pool mergerfs) | `/das/pool1` | `Optional` | `media` (Media, `media`) |
+| `hdd2` | `/mnt/homedb/hdd2` | `/das/hdd2` | `Optional` | `backups` (Backups, `backups`) |
 
 Los logs de respaldo van a `/srv/homedb/logs` (host) → `/logs` (contenedor).
 
-> **Los puntos de montaje `/mnt/hdd1` y `/mnt/hdd2` son una suposición** (salen del ejemplo del README de Notion).
-> Si montas los discos en otra ruta, cambia el lado izquierdo de los volumes en `docker-compose.yml`.
+El compose enlaza la carpeta común `/mnt/homedb` en `/das`, no cada disco. Así el contenedor ve los montajes y
+desmontajes hechos con la API en marcha, incluido el regreso del dock.
+
+`pool1` no es un disco físico: es un pool **mergerfs** de dos HDD, montados en `/mnt/disks/pool1-a` y `/mnt/disks/pool1-b`
+(fuera de `/mnt/homedb`, para que el contenedor no los vea). No es un RAID: no reparte ni duplica datos, y si falla un
+disco se pierde lo que tenía.
 
 ## Regla del marcador
 
 Cada disco lleva en su raíz un fichero `.homedb-location` cuyo contenido es **exactamente la clave del disco**
-(`m2-1`, `hdd1`, `hdd2`). Un salto de línea al final no importa; mayúsculas/minúsculas tampoco. La API lo comprueba
+(`m2-1`, `pool1`, `hdd2`). Un salto de línea al final no importa; mayúsculas/minúsculas tampoco. La API lo comprueba
 al arrancar, cada 60 s y en cada operación sobre archivos. Si falta o no coincide, el disco se considera no disponible
 y las operaciones que lo necesitan responden **503** con el código `1028` (`StorageLocationUnavailable`).
 
 El marcador identifica al disco, no a la carpeta: si formateas o sustituyes un disco, hay que volver a crearlo.
+
+En el pool, el marcador `pool1` está solo en `pool1-a`. Si `pool1-a` se cae, `pool1` responde 503; **si se cae `pool1-b` con el pool
+montado, la API no se entera** y sus archivos dejan de verse. `pool1-b` no debe tener marcador propio.
 
 ## 1. Preparar el M.2 (una sola vez)
 
@@ -38,52 +45,95 @@ echo m2-1 | sudo tee /srv/homedb/storage/.homedb-location
 Las carpetas hay que crearlas antes: el compose usa `create_host_path: false`, así que si no existen el contenedor
 no arranca (a propósito, para que Docker no las cree con un propietario inesperado).
 
-## 2. Preparar cada HDD (una sola vez por disco)
+## 2. Preparar los HDD (una sola vez)
 
 El orden importa: **crear el punto de montaje → protegerlo → montar → marcar**.
 
-1. Identificar el disco y su UUID (los nombres `/dev/sdX` pueden cambiar entre arranques, el UUID no):
+1. Identificar los tres discos y sus UUID (los nombres `/dev/sdX` pueden cambiar entre arranques, el UUID no):
 
    ```bash
-   lsblk -f
+   lsblk -o NAME,SIZE,MODEL,SERIAL,FSTYPE,LABEL,UUID,MOUNTPOINTS
    ```
 
-   Se recomienda `ext4`. Otros sistemas de ficheros (NTFS, exFAT) no admiten `chattr` ni permisos de Linux.
+   Se usa `ext4`. Otros sistemas de ficheros (NTFS, exFAT) no admiten `chattr` ni permisos de Linux.
 
-2. Crear los puntos de montaje y marcarlos como inmutables **mientras están vacíos y sin montar**:
+2. Instalar mergerfs desde el `.deb` de sus [releases](https://github.com/trapexit/mergerfs/releases) (el de
+   `debian-trixie_arm64`), que es lo que recomienda su documentación:
 
    ```bash
-   sudo mkdir -p /mnt/hdd1 /mnt/hdd2
-   sudo chattr +i /mnt/hdd1 /mnt/hdd2
-   lsattr -d /mnt/hdd1 /mnt/hdd2
+   sudo dpkg -i mergerfs_<version>.debian-trixie_arm64.deb
+   mergerfs --version
    ```
 
-   `lsattr` debe mostrar una `i` en cada línea. Con el atributo puesto, si el disco no está montado nadie (ni la API)
-   puede escribir dentro de la carpeta vacía. El atributo se queda en la carpeta, no en el disco, y deja de verse
-   cuando el disco se monta encima.
-
-3. Añadir los discos a `/etc/fstab`, con `nofail` para que un disco ausente no bloquee el arranque de la Pi:
-
-   ```
-   UUID=<uuid-del-hdd1>  /mnt/hdd1  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10  0  2
-   UUID=<uuid-del-hdd2>  /mnt/hdd2  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10  0  2
-   ```
-
-4. Montar y comprobar:
+3. Si los HDD ya estaban montados en `/mnt/hdd1` y `/mnt/hdd2` (montaje anterior), sin subidas, backups ni torrents
+   en curso:
 
    ```bash
+   cd ~/proyectos/HomeDB
+   docker compose down
+   sudo umount /mnt/hdd1 /mnt/hdd2
+   ```
+
+4. Crear los puntos de montaje y marcarlos como inmutables **mientras están vacíos y sin montar**:
+
+   ```bash
+   sudo mkdir -p /mnt/disks/pool1-a /mnt/disks/pool1-b /mnt/homedb/pool1 /mnt/homedb/hdd2
+   sudo chattr +i /mnt/disks/pool1-a /mnt/disks/pool1-b /mnt/homedb/pool1 /mnt/homedb/hdd2 /mnt/homedb
+   lsattr -d /mnt/disks/pool1-a /mnt/disks/pool1-b /mnt/homedb/pool1 /mnt/homedb/hdd2 /mnt/homedb
+   ```
+
+   `lsattr` debe mostrar una `i` en cada línea. Con el atributo puesto, si un disco no está montado nadie (ni la API
+   ni mergerfs) puede escribir dentro de la carpeta vacía del M.2.
+
+5. Guardar copia de `/etc/fstab` y dejar estas líneas en lugar de las que hubiera de los HDD (cada una en una sola
+   línea):
+
+   ```bash
+   sudo cp /etc/fstab /etc/fstab.bak
+   sudo nano /etc/fstab
+   ```
+
+   ```
+   UUID=<uuid-pool1-a>    /mnt/disks/pool1-a  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10,x-systemd.wanted-by=local-fs.target,x-systemd.wanted-by=<unidad-pool1-a>  0  2
+   UUID=<uuid-pool1-b>    /mnt/disks/pool1-b  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10,x-systemd.wanted-by=local-fs.target,x-systemd.wanted-by=<unidad-pool1-b>  0  2
+   UUID=<uuid-hdd2>  /mnt/homedb/hdd2  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10,x-systemd.wanted-by=local-fs.target,x-systemd.wanted-by=<unidad-hdd2>  0  2
+   /mnt/disks/pool1-a:/mnt/disks/pool1-b  /mnt/homedb/pool1  mergerfs  cache.files=off,category.create=pfrd,func.getattr=newest,dropcacheonclose=false,minfreespace=20G,fsname=media,branches-mount-timeout=60,branches-mount-timeout-fail=true,nofail,x-systemd.mount-timeout=90,x-systemd.requires-mounts-for=/mnt/disks/pool1-a,x-systemd.requires-mounts-for=/mnt/disks/pool1-b,x-systemd.wanted-by=mnt-disks-pool1\x2da.mount,x-systemd.wanted-by=mnt-disks-pool1\x2db.mount  0  0
+   ```
+
+   Cada `<unidad-…>` es el nombre que systemd da al dispositivo, y sirve para que el disco se monte solo al volver a
+   aparecer. Se obtiene así:
+
+   ```bash
+   systemd-escape -p --suffix=device /dev/disk/by-uuid/<uuid>
+   ```
+
+   En los nombres de unidad, el guion de `pool1-a` se escribe `\x2d` (`mnt-disks-pool1\x2da.mount`).
+
+   - `nofail`: un disco ausente no bloquea el arranque de la Pi.
+   - `branches-mount-timeout-fail`: el pool no se monta si falta uno de sus dos discos.
+   - `category.create=pfrd`: cada archivo nuevo va a un disco al azar, con más probabilidad cuanto más libre esté.
+
+6. Montar y comprobar:
+
+   ```bash
+   sudo systemctl daemon-reload
    sudo mount -a
-   findmnt /mnt/hdd1 /mnt/hdd2
+   findmnt -rn -o TARGET,SOURCE,FSTYPE | grep -E '/mnt/(homedb|disks)'
    ```
 
-5. Crear el marcador de cada disco (una vez montado):
+7. Crear los marcadores, sobrescribiendo el que hubiera de un uso anterior. El de `pool1` va en `pool1-a`, no a través
+   del pool:
 
    ```bash
-   echo hdd1 | sudo tee /mnt/hdd1/.homedb-location
-   echo hdd2 | sudo tee /mnt/hdd2/.homedb-location
+   echo pool1 | sudo tee /mnt/disks/pool1-a/.homedb-location
+   echo hdd2 | sudo tee /mnt/homedb/hdd2/.homedb-location
    ```
+
+   Si `pool1-b` traía un marcador de un uso anterior, borrarlo: `sudo rm /mnt/disks/pool1-b/.homedb-location`.
 
 ## 3. Arrancar
+
+El compose necesita que `/mnt/homedb` exista: traerlo (`git pull`) después de crearla.
 
 ```bash
 docker compose up -d --build
@@ -102,7 +152,7 @@ simulan un disco caído borrando el marcador.
 ### 4.1 El contenedor ve los discos y sus marcadores
 
 ```bash
-docker exec homedb-api ls -la /storage /das/hdd1 /das/hdd2
+docker exec homedb-api ls -la /storage /das/pool1 /das/hdd2
 ```
 
 Cada listado debe incluir `.homedb-location`.
@@ -112,10 +162,10 @@ Cada listado debe incluir `.homedb-location`.
 Esto comprueba `propagation: rslave` (que el contenedor vea un montaje hecho **después** de arrancar):
 
 ```bash
-sudo umount /mnt/hdd1
-# Esperar hasta 60 s: en Registros debe aparecer un Critical "ha dejado de estar disponible" para hdd1
-sudo mount /mnt/hdd1
-docker exec homedb-api ls -la /das/hdd1
+sudo umount /mnt/homedb/hdd2
+# Esperar hasta 60 s: en Registros debe aparecer un Critical "ha dejado de estar disponible" para hdd2
+sudo mount /mnt/homedb/hdd2
+docker exec homedb-api ls -la /das/hdd2
 # Esperar hasta 60 s: en Registros debe aparecer un Information "vuelve a estar disponible"
 ```
 
@@ -124,14 +174,14 @@ contenedor lo arregla (`docker compose restart api`), pero hay que investigar la
 
 ### 4.3 El arranque sin un HDD funciona (política `Optional`)
 
-Con el contenedor parado y el HDD desmontado (`sudo umount /mnt/hdd1`), el punto de montaje existe y está vacío,
+Con el contenedor parado y el HDD desmontado (`sudo umount /mnt/homedb/hdd2`), el punto de montaje existe y está vacío,
 así que el contenedor **arranca igualmente**:
 
 ```bash
 docker compose up -d
 docker logs homedb-api --tail 20      # sin errores de arranque
-# En Registros: Critical "El disco opcional 'hdd1' no está disponible al arrancar (marker file is missing)"
-sudo mount /mnt/hdd1
+# En Registros: Critical "El disco opcional 'hdd2' no está disponible al arrancar (marker file is missing)"
+sudo mount /mnt/homedb/hdd2
 ```
 
 ### 4.4 Un disco `Required` sin marcador impide arrancar
@@ -150,7 +200,7 @@ docker compose up -d
 por ubicación con: clave de ubicación y de disco, uso, si es la ubicación por defecto, disponible, escribible, motivo,
 `checkedAtUtc`, total, usado y libre en bytes, `minFreeBytes` y `maxUsedBytes`. Responde 200 aunque haya discos caídos.
 
-- Tras el despliegue, comprobar que `m2-1`, `hdd1` y `hdd2` salen disponibles y con capacidad.
+- Tras el despliegue, comprobar que `m2-1`, `pool1` y `hdd2` salen disponibles y con capacidad.
 - Un disco no disponible sale con `isAvailable: false`, el motivo y las cifras a `null` (nunca con la capacidad del
   disco que contiene el punto de montaje vacío).
 - La disponibilidad es la del último ciclo del vigilante (como mucho 60 s) y la capacidad se lee en el momento: si un
@@ -163,6 +213,29 @@ El monitor de sistema (`api/system-metrics`) es independiente: sus campos de dis
 contenedor, es decir, el sistema de ficheros principal de la Pi donde viven Docker y PostgreSQL. Verificar en la Pi que
 sus cifras coinciden con `df -h /` del host.
 
+### 4.6 El pool y la vuelta del dock
+
+Ninguna de estas pruebas se ha hecho todavía. Con la API en marcha y sin escrituras en curso:
+
+1. Crear unos archivos en `/mnt/homedb/pool1` y ver en qué disco cae cada uno (`ls /mnt/disks/pool1-a /mnt/disks/pool1-b`).
+2. Apagar el dock, esperar 1 minuto y encenderlo. Sin ejecutar nada más, `findmnt` muestra los discos y el pool, y
+   `docker exec homedb-api ls -la /das/pool1 /das/hdd2` no da errores. Repetirlo una segunda vez.
+3. Reiniciar la Pi con el dock apagado y encenderlo después: deben montarse los discos y el pool.
+4. Cortar la corriente a la Pi y al dock a la vez.
+5. Desmontar solo `pool1-b` (`sudo umount /mnt/disks/pool1-b`): anotar si el pool sigue montado y qué muestra HomeDB.
+
+### Deshacer el montaje con pool
+
+```bash
+docker compose down
+sudo umount /mnt/homedb/pool1 /mnt/homedb/hdd2 /mnt/disks/pool1-a /mnt/disks/pool1-b
+sudo cp /etc/fstab.bak /etc/fstab
+sudo systemctl daemon-reload
+sudo mount -a
+```
+
+Después, volver al compose anterior y `docker compose up -d`. Los archivos siguen en sus discos: el pool no los mueve.
+
 ## Backups
 
 El backup diario (`Backup:Daily`: hora `RunAtHourUtc`, intervalo `IntervalHours`) no tiene rutas propias: lee de las
@@ -170,7 +243,7 @@ ubicaciones.
 
 - **Qué se copia:** todas las ubicaciones con `IncludeInBackup: true` (hoy solo `main`), más un volcado de la base de datos.
 - **Dónde se guarda:** en la ubicación por defecto de uso `Backups`, subcarpeta `daily`
-  (hoy `/mnt/hdd2/backups/daily` en el host). Una ubicación de uso `Backups` no puede tener `IncludeInBackup`: la API no arranca.
+  (hoy `/mnt/homedb/hdd2/backups/daily` en el host). Una ubicación de uso `Backups` no puede tener `IncludeInBackup`: la API no arranca.
 - **Estructura** (se conservan dos generaciones):
 
   ```
@@ -193,11 +266,11 @@ ubicaciones.
 
 ```bash
 # Lanzar uno manualmente (sesión de admin con el módulo SystemMonitor): POST /api/backup/Daily/trigger
-ls /mnt/hdd2/backups/daily/backup_actual        # debe haber una carpeta "main" y database.dump
-sudo umount /mnt/hdd2
+ls /mnt/homedb/hdd2/backups/daily/backup_actual    # debe haber una carpeta "main" y database.dump
+sudo umount /mnt/homedb/hdd2
 # Lanzar otro: debe responder 503 y no rotar nada
-sudo mount /mnt/hdd2
-ls /mnt/hdd2/backups/daily                      # backup_actual y, si ya hubo dos ejecuciones, backup_anterior
+sudo mount /mnt/homedb/hdd2
+ls /mnt/homedb/hdd2/backups/daily                  # backup_actual y, si ya hubo dos ejecuciones, backup_anterior
 ```
 
 ### Restaurar (sin probar)
@@ -206,10 +279,10 @@ Estos comandos no se han ejecutado nunca: probarlos en un entorno de pruebas ant
 
 ```bash
 # Archivos de la ubicación "main" (con la API parada)
-sudo rsync -a /mnt/hdd2/backups/daily/backup_actual/main/ /srv/homedb/storage/files/
+sudo rsync -a /mnt/homedb/hdd2/backups/daily/backup_actual/main/ /srv/homedb/storage/files/
 
 # Base de datos (formato custom de pg_dump)
-sudo cat /mnt/hdd2/backups/daily/backup_actual/database.dump | \
+sudo cat /mnt/homedb/hdd2/backups/daily/backup_actual/database.dump | \
   docker exec -i homedb-db pg_restore -U homedb_user -d homedb --clean --if-exists
 ```
 
@@ -264,7 +337,9 @@ El intervalo de comprobación es `Storage:AvailabilityCheckIntervalSeconds` (60 
 
 | Síntoma | Causa probable |
 | --- | --- |
-| `docker compose up` falla con `bind source path does not exist` | Falta crear la carpeta del host (`/srv/homedb/...` o `/mnt/hddN`). |
+| `docker compose up` falla con `bind source path does not exist` | Falta crear la carpeta del host (`/srv/homedb/...` o `/mnt/homedb`). |
+| El pool no está montado y los discos sí | Faltaba un disco al intentarlo, o no se ha vuelto a intentar. `sudo mount /mnt/homedb/pool1`. |
+| `pool1` anuncia espacio libre pero una copia falla por disco lleno | El espacio del pool es la suma; cada archivo tiene que caber entero en un solo disco. |
 | Error de Docker sobre `rslave` / "is not a shared or slave mount" | El sistema de ficheros raíz del host no es `shared`. Comprobarlo con `findmnt -o TARGET,PROPAGATION /` (en Raspberry Pi OS con systemd debería serlo). |
 | El disco se ve vacío dentro del contenedor tras montarlo con la API en marcha | La propagación de montajes no llegó al contenedor. Reiniciar el contenedor y revisar el punto anterior. |
 | Un HDD se remonta en solo lectura tras un error del dock USB | La API lo detecta en el siguiente ciclo (sonda de escritura, ≤ 60 s). Hasta entonces una escritura fallará con un error 500 en vez de 503. |
