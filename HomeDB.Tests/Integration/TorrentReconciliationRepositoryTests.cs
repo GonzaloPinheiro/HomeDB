@@ -57,6 +57,30 @@ namespace HomeDB.Tests.Integration
             Assert.Equal(TorrentPhase.Queued, single.Phase);
         }
 
+        [Fact]
+        public async Task GetByPhaseAsync_ReturnsOnlyThatPhaseOldestFirst_AndMovingIsStoredWithoutAMigration()
+        {
+            int ownerId = await Factory.CreateUserAsync("test.reconcile.repo.phase", "Password123!", RolesList.Admin);
+
+            using IServiceScope scope = Factory.Services.CreateScope();
+            AppDbContext dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            DateTime now = DateTime.UtcNow;
+            Torrent newest = NewTorrent('1', TorrentPhase.Moving, ownerId);
+            newest.UpdatedAt = now;
+            Torrent oldest = NewTorrent('2', TorrentPhase.Moving, ownerId);
+            oldest.UpdatedAt = now.AddMinutes(-10);
+            dbContext.Torrents.AddRange(newest, oldest, NewTorrent('3', TorrentPhase.Downloaded, ownerId), NewTorrent('4', TorrentPhase.Downloading, ownerId));
+            await dbContext.SaveChangesAsync();
+
+            //Contexto nuevo: lo leído viene de la base de datos, no de lo que ya tenía en memoria el contexto que lo guardó
+            using IServiceScope readScope = Factory.Services.CreateScope();
+            TorrentRepository repository = new TorrentRepository(readScope.ServiceProvider.GetRequiredService<AppDbContext>());
+            List<Torrent> result = await repository.GetByPhaseAsync(TorrentPhase.Moving, CancellationToken.None);
+
+            Assert.Equal(new[] { '2', '1' }, result.Select(t => t.InfoHash[0]).ToArray());
+            Assert.All(result, t => Assert.Equal(TorrentPhase.Moving, t.Phase));
+        }
+
         private static Torrent NewTorrent(char hashChar, TorrentPhase phase, int ownerId)
         {
             return new Torrent

@@ -218,6 +218,7 @@ namespace HomeDB.Tests.Unit.Application
         [InlineData(TorrentPhase.Downloaded)]
         [InlineData(TorrentPhase.Failed)]
         [InlineData(TorrentPhase.Cancelled)]
+        [InlineData(TorrentPhase.Moving)]
         public async Task CancelAsync_AlreadyFinished_ThrowsInvalidPhaseAndChangesNothing(TorrentPhase phase)
         {
             _torrentRepository.Torrents.Add(new Torrent { Id = 1, InfoHash = HexHash, Phase = phase });
@@ -257,6 +258,7 @@ namespace HomeDB.Tests.Unit.Application
         [Theory]
         [InlineData(TorrentPhase.Queued)]
         [InlineData(TorrentPhase.Downloading)]
+        [InlineData(TorrentPhase.Moving)]
         public async Task DeleteAsync_InProgressTorrent_ThrowsInvalidPhaseAndKeepsTheRow(TorrentPhase phase)
         {
             _torrentRepository.Torrents.Add(new Torrent { Id = 1, InfoHash = HexHash, Phase = phase });
@@ -331,6 +333,9 @@ namespace HomeDB.Tests.Unit.Application
             }
 
             public Task<List<Torrent>> GetForReconciliationAsync(IReadOnlyCollection<string> engineInfoHashes, CancellationToken cToken)
+                => throw new NotSupportedException();
+
+            public Task<List<Torrent>> GetByPhaseAsync(TorrentPhase phase, CancellationToken cToken)
                 => throw new NotSupportedException();
 
             public void Delete(Torrent torrent) => Torrents.Remove(torrent);

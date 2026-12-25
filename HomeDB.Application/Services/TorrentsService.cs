@@ -139,7 +139,8 @@ namespace HomeDB.Application.Services
             Torrent torrent = await _torrentRepository.GetByIdAsync(torrentId, cToken, asNoTracking: false)
                 ?? throw new TorrentNotFoundException(torrentId);
 
-            if (torrent.Phase is TorrentPhase.Queued or TorrentPhase.Downloading)
+            //Mientras se mueve a su destino tampoco: borrar la fila dejaría la copia a medias sin dueño
+            if (torrent.Phase is TorrentPhase.Queued or TorrentPhase.Downloading or TorrentPhase.Moving)
                 throw new TorrentInvalidPhaseException(torrentId, torrent.Phase, "deleted");
 
             _torrentRepository.Delete(torrent);
