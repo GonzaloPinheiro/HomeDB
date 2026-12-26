@@ -215,7 +215,7 @@ sus cifras coinciden con `df -h /` del host.
 
 ### 4.6 El pool y la vuelta del dock
 
-Ninguna de estas pruebas se ha hecho todavía. Con la API en marcha y sin escrituras en curso:
+La prueba 2 salió bien una vez (2026-12-26); las demás no se han hecho. Con la API en marcha y sin escrituras en curso:
 
 1. Crear unos archivos en `/mnt/homedb/pool1` y ver en qué disco cae cada uno (`ls /mnt/disks/pool1-a /mnt/disks/pool1-b`).
 2. Apagar el dock, esperar 1 minuto y encenderlo. Sin ejecutar nada más, `findmnt` muestra los discos y el pool, y
