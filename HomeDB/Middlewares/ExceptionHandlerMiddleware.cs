@@ -310,6 +310,14 @@ namespace HomeDB.Middlewares
                     ),
                     //
 
+                    InvalidOrganizeRequestException iore => (
+                        StatusCodes.Status400BadRequest,
+                        iore.Message,
+                        ApiErrorCodes.InvalidOrganizeRequest,
+                        LogLevel.Warning,
+                        $"Petición de organizar no válida. Path: {path}, Method: {method}"
+                    ),
+
                     InvalidMagnetLinkException imle => (
                         StatusCodes.Status400BadRequest,
                         imle.Message,
