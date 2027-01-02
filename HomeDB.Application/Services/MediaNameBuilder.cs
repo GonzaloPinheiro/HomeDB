@@ -10,12 +10,17 @@ namespace HomeDB.Application.Services
     //Temporada y capítulo que se deducen del nombre de un archivo
     public record EpisodeSuggestion(int Season, int Episode, int? EpisodeEnd);
 
+    //Datos que se leen del nombre de la carpeta de una película o serie
+    public record MediaTitle(string Title, int Year, int? TmdbId);
+
     /// <summary>
     /// Construye el nombre que Jellyfin espera para una película o un capítulo. No toca el disco. Las rutas devueltas son
     /// relativas a la ubicación de medios y usan '/'.
     /// </summary>
     public static class MediaNameBuilder
     {
+        public const string SeriesFolderName = "series";
+
         private const int MaxNameBytes = 255; //Límite de ext4
         private const int MinYear = 1900;
         private const string ForbiddenChars = "<>\"/\\|?*";
@@ -24,6 +29,10 @@ namespace HomeDB.Application.Services
         private static readonly Regex EpisodePattern = new Regex(
             @"(?<![a-z0-9])s([0-9]{1,3})e([0-9]{1,4})(?:-?e([0-9]{1,4}))?(?![0-9])",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+        //Título (año), con [tmdbid-X] opcional
+        private static readonly Regex TitleFolderPattern = new Regex(
+            @"^(.+) \(([0-9]{4})\)(?: \[tmdbid-([0-9]{1,9})\])?$", RegexOptions.CultureInvariant);
 
         /// <summary>peliculas/Título (año)/Título (año).ext</summary>
         /// <exception cref="InvalidOrganizeRequestException">Algún dato no sirve para formar el nombre.</exception>
@@ -49,7 +58,7 @@ namespace HomeDB.Application.Services
             if (episodeEnd != null)
                 name += $"-E{episodeEnd:D2}";
 
-            return $"series/{TitleFolder(title, year, tmdbId)}/Season {season:D2}/{FileName(name, extension, subtitle)}";
+            return $"{SeriesFolderName}/{TitleFolder(title, year, tmdbId)}/Season {season:D2}/{FileName(name, extension, subtitle)}";
         }
 
         /// <summary>Temporada y capítulo que aparecen en el nombre del archivo, o null. Solo es una sugerencia para el usuario.</summary>
@@ -64,6 +73,17 @@ namespace HomeDB.Application.Services
 
             //Un final que no es posterior al inicio se ignora
             return new EpisodeSuggestion(int.Parse(match.Groups[1].Value), episode, episodeEnd > episode ? episodeEnd : null);
+        }
+
+        /// <summary>Lee título, año e id de una carpeta con el nombre que construye esta clase, o null si tiene otro formato.</summary>
+        public static MediaTitle? ParseTitleFolder(string folderName)
+        {
+            Match match = TitleFolderPattern.Match(folderName);
+            if (!match.Success)
+                return null;
+
+            int? tmdbId = match.Groups[3].Success ? int.Parse(match.Groups[3].Value) : null;
+            return new MediaTitle(match.Groups[1].Value, int.Parse(match.Groups[2].Value), tmdbId);
         }
 
         //Nombre de la carpeta de una película o serie: "Título (año)", con el id de TMDb si se conoce

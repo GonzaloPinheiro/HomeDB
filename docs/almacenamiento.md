@@ -14,8 +14,8 @@
 - Antes de acceder, `EnsureAvailable(diskKey, forWrite)`. Nunca `Directory.CreateDirectory`
   antes: sin el disco montado crearía la carpeta en el disco principal.
 - También antes de borrar: si no, el borrado "funciona" y el fichero queda huérfano.
-- Usa `IFileStorageService`, que ya lo comprueba. Hoy `UploadService`, `BackupService` y
-  `TorrentResultMover` hacen E/S directa; no añadas más casos sin preguntar.
+- Usa `IFileStorageService`, que ya lo comprueba. Hoy `UploadService`, `BackupService`,
+  `TorrentResultMover` y `MediaStorage` hacen E/S directa; no añadas más casos sin preguntar.
 
 ## Arranque y ejecución
 - Antes de migrar, `ValidateStorageDisksAsync`: un disco Required ausente impide arrancar;

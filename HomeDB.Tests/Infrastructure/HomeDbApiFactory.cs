@@ -135,6 +135,21 @@ namespace HomeDB.Tests.Infrastructure
             return new StorageLimitsRestorer(() => storageOptions.SingleUploadMaxFileBytes = previousMaxFileBytes);
         }
 
+        //Hace que el disco de la ubicación "media" (heredado de appsettings.json, no disponible en los tests) sea la carpeta
+        //indicada, con su marcador. Al hacer Dispose vuelve a no estar disponible, así que el uso correcto es con "using".
+        public IDisposable UseMediaDisk(string path)
+        {
+            StorageOptions storageOptions = Services.GetRequiredService<IOptions<StorageOptions>>().Value;
+            DiskOptions disk = storageOptions.Disks.Single(d => d.Locations.Any(l => l.Key == "media"));
+            string previousPath = disk.Path;
+
+            Directory.CreateDirectory(path);
+            File.WriteAllText(Path.Combine(path, StorageAvailabilityService.MarkerFileName), disk.Key);
+            disk.Path = path;
+
+            return new StorageLimitsRestorer(() => disk.Path = previousPath);
+        }
+
         private sealed class StorageLimitsRestorer : IDisposable
         {
             private readonly Action _restore;

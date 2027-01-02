@@ -318,6 +318,14 @@ namespace HomeDB.Middlewares
                         $"Petición de organizar no válida. Path: {path}, Method: {method}"
                     ),
 
+                    MediaItemNotFoundException minfe => (
+                        StatusCodes.Status404NotFound,
+                        minfe.Message,
+                        ApiErrorCodes.MediaItemNotFound,
+                        LogLevel.Warning,
+                        $"Archivos del torrent no encontrados. Path: {path}, Method: {method}"
+                    ),
+
                     InvalidMagnetLinkException imle => (
                         StatusCodes.Status400BadRequest,
                         imle.Message,

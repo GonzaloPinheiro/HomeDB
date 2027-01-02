@@ -1,5 +1,6 @@
 using HomeDB.Application.DTOs;
 using HomeDB.Application.Interfaces;
+using HomeDB.Application.Services;
 using HomeDB.Authorization.Attributes;
 using HomeDB.Common;
 using HomeDB.Domain.Common;
@@ -20,12 +21,14 @@ namespace HomeDB.Controllers
         //Variables y objetos globales
         private readonly Logger _logger;
         private readonly ITorrentsService _torrentsService;
+        private readonly MediaOrganizerService _mediaOrganizerService;
 
         //Constructor
-        public TorrentsController(Logger logger, ITorrentsService torrentsService)
+        public TorrentsController(Logger logger, ITorrentsService torrentsService, MediaOrganizerService mediaOrganizerService)
         {
             _logger = logger;
             _torrentsService = torrentsService;
+            _mediaOrganizerService = mediaOrganizerService;
         }
 
         /// <summary>
@@ -98,6 +101,30 @@ namespace HomeDB.Controllers
 
             //Todo Ok
             return StatusCode(200, ApiObjResponse<TorrentResponseDto>.Success(result));
+        }
+
+        /// <summary>
+        /// Lista los archivos de un torrent terminado.
+        /// </summary>
+        [HttpGet("{torrentId:int}/files")]
+        public async Task<IActionResult> GetTorrentFilesAsync([FromRoute] int torrentId, CancellationToken cToken)
+        {
+            //Variables y objetos
+            string correlationId = GetCorrelationId();
+            int userId = GetUserId();
+
+            //Comienza scope: registra entrada automáticamente y registrará salida al finalizar using.
+            await using OperationLogScope scope = _logger.BeginScope(
+                source: "HomeDB.Controllers.TorrentsController",
+                operation: "GetTorrentFilesAsync()",
+                correlationId: correlationId,
+                userId: userId.ToString());
+
+            //Obtener los archivos del torrent solicitado
+            IReadOnlyList<TorrentFileDto> result = await _mediaOrganizerService.GetTorrentFilesAsync(torrentId, cToken);
+
+            //Todo Ok
+            return StatusCode(200, ApiObjResponse<IReadOnlyList<TorrentFileDto>>.Success(result));
         }
 
         /// <summary>

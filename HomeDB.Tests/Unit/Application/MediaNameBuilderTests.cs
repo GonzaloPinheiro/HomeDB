@@ -111,5 +111,13 @@ namespace HomeDB.Tests.Unit.Application
         {
             Assert.Null(MediaNameBuilder.SuggestEpisode(fileName));
         }
+
+        [Fact]
+        public void ParseTitleFolder_ReadsWhatTheBuilderWrites()
+        {
+            Assert.Equal(new MediaTitle("Dark", 2017, 70523), MediaNameBuilder.ParseTitleFolder("Dark (2017) [tmdbid-70523]"));
+            Assert.Equal(new MediaTitle("Dark (US)", 2017, null), MediaNameBuilder.ParseTitleFolder("Dark (US) (2017)"));
+            Assert.Null(MediaNameBuilder.ParseTitleFolder("Dark"));
+        }
     }
 }

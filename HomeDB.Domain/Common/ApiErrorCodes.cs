@@ -49,6 +49,7 @@ namespace HomeDB.Domain.Common
 
         //Códigos de error relacionados con el organizador de medios
         InvalidOrganizeRequest = 1034,
+        MediaItemNotFound = 1035,
 
         //Codigos de errores críticos
         InternalError = 9999
