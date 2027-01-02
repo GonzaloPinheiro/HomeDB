@@ -58,6 +58,13 @@
 - `OrganizedPath` guarda la carpeta donde se organizó (`series/Dark (2017)`), relativa a la ubicación. Si un torrent se
   reparte en varias, solo la última.
 
+### Aplazado: limpiador de sobrantes (fase 6)
+No está programado: primero se usa lo que hay y se decide según los problemas que salgan. Lo acordado:
+- Lista lo que hay en `media/torrents` sin torrent en la base de datos y borra solo lo que se elija. Nada automático.
+- No toca `media/peliculas`, `media/series` ni las descargas en curso.
+- Antes de borrar vuelve a comprobarlo, y espera si hay algún torrent en `Moving`.
+- Con una base de datos antigua o vacía, todo parecería sobrante.
+
 ## Backups
 - Origen: ubicaciones con `IncludeInBackup`, un `rsync` cada una a `backup_actual/<clave>`.
 - Destino: ubicación por defecto de `Backups`, carpeta `daily`. El anterior pasa a
