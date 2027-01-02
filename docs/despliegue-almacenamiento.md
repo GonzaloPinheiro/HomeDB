@@ -97,7 +97,7 @@ El orden importa: **crear el punto de montaje → protegerlo → montar → marc
    UUID=<uuid-pool1-a>    /mnt/disks/pool1-a  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10,x-systemd.wanted-by=local-fs.target,x-systemd.wanted-by=<unidad-pool1-a>  0  2
    UUID=<uuid-pool1-b>    /mnt/disks/pool1-b  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10,x-systemd.wanted-by=local-fs.target,x-systemd.wanted-by=<unidad-pool1-b>  0  2
    UUID=<uuid-hdd2>  /mnt/homedb/hdd2  ext4  defaults,nofail,noatime,x-systemd.device-timeout=10,x-systemd.wanted-by=local-fs.target,x-systemd.wanted-by=<unidad-hdd2>  0  2
-   /mnt/disks/pool1-a:/mnt/disks/pool1-b  /mnt/homedb/pool1  mergerfs  cache.files=off,category.create=pfrd,func.getattr=newest,dropcacheonclose=false,minfreespace=20G,fsname=media,branches-mount-timeout=60,branches-mount-timeout-fail=true,nofail,x-systemd.mount-timeout=90,x-systemd.requires-mounts-for=/mnt/disks/pool1-a,x-systemd.requires-mounts-for=/mnt/disks/pool1-b,x-systemd.wanted-by=mnt-disks-pool1\x2da.mount,x-systemd.wanted-by=mnt-disks-pool1\x2db.mount  0  0
+   /mnt/disks/pool1-a:/mnt/disks/pool1-b  /mnt/homedb/pool1  mergerfs  cache.files=off,category.create=pfrd,func.getattr=newest,dropcacheonclose=false,minfreespace=20G,fsname=media,posix_acl=true,branches-mount-timeout=60,branches-mount-timeout-fail=true,nofail,x-systemd.mount-timeout=90,x-systemd.requires-mounts-for=/mnt/disks/pool1-a,x-systemd.requires-mounts-for=/mnt/disks/pool1-b,x-systemd.wanted-by=mnt-disks-pool1\x2da.mount,x-systemd.wanted-by=mnt-disks-pool1\x2db.mount  0  0
    ```
 
    Cada `<unidad-…>` es el nombre que systemd da al dispositivo, y sirve para que el disco se monte solo al volver a
@@ -112,6 +112,7 @@ El orden importa: **crear el punto de montaje → protegerlo → montar → marc
    - `nofail`: un disco ausente no bloquea el arranque de la Pi.
    - `branches-mount-timeout-fail`: el pool no se monta si falta uno de sus dos discos.
    - `category.create=pfrd`: cada archivo nuevo va a un disco al azar, con más probabilidad cuanto más libre esté.
+   - `posix_acl=true`: el pool respeta los permisos por usuario. Jellyfin los necesita para escribir en `movies` y `shows`.
 
 6. Montar y comprobar:
 

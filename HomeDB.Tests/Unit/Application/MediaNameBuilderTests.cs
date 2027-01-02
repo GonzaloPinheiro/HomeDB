@@ -9,7 +9,7 @@ namespace HomeDB.Tests.Unit.Application
         [Fact]
         public void Movie_UsesTheSameNameForFolderAndFile()
         {
-            Assert.Equal("peliculas/Matrix (1999)/Matrix (1999).mkv", MediaNameBuilder.Movie("Matrix", 1999, ".MKV"));
+            Assert.Equal("movies/Matrix (1999)/Matrix (1999).mkv", MediaNameBuilder.Movie("Matrix", 1999, ".MKV"));
         }
 
         [Fact]
@@ -17,7 +17,7 @@ namespace HomeDB.Tests.Unit.Application
         {
             string path = MediaNameBuilder.Movie("Matrix", 1999, ".mkv", tmdbId: 603, versionLabel: "1080p");
 
-            Assert.Equal("peliculas/Matrix (1999) [tmdbid-603]/Matrix (1999) [tmdbid-603] - 1080p.mkv", path);
+            Assert.Equal("movies/Matrix (1999) [tmdbid-603]/Matrix (1999) [tmdbid-603] - 1080p.mkv", path);
         }
 
         [Fact]
@@ -25,7 +25,7 @@ namespace HomeDB.Tests.Unit.Application
         {
             string path = MediaNameBuilder.Movie("Matrix", 1999, ".srt", subtitle: new SubtitleTag("ES", Forced: true, Sdh: true));
 
-            Assert.Equal("peliculas/Matrix (1999)/Matrix (1999).es.forced.sdh.srt", path);
+            Assert.Equal("movies/Matrix (1999)/Matrix (1999).es.forced.sdh.srt", path);
         }
 
         [Fact]
@@ -33,14 +33,14 @@ namespace HomeDB.Tests.Unit.Application
         {
             string path = MediaNameBuilder.Episode("Dark", 2017, 1, 2, ".mkv", tmdbId: 70523);
 
-            Assert.Equal("series/Dark (2017) [tmdbid-70523]/Season 01/Dark S01E02.mkv", path);
+            Assert.Equal("shows/Dark (2017) [tmdbid-70523]/Season 01/Dark S01E02.mkv", path);
         }
 
         [Fact]
         public void Episode_SpecialAndDoubleEpisode()
         {
-            Assert.Equal("series/Dark (2017)/Season 00/Dark S00E01.mkv", MediaNameBuilder.Episode("Dark", 2017, 0, 1, ".mkv"));
-            Assert.Equal("series/Dark (2017)/Season 01/Dark S01E02-E03.mkv",
+            Assert.Equal("shows/Dark (2017)/Season 00/Dark S00E01.mkv", MediaNameBuilder.Episode("Dark", 2017, 0, 1, ".mkv"));
+            Assert.Equal("shows/Dark (2017)/Season 01/Dark S01E02-E03.mkv",
                          MediaNameBuilder.Episode("Dark", 2017, 1, 2, ".mkv", episodeEnd: 3));
         }
 
@@ -53,7 +53,7 @@ namespace HomeDB.Tests.Unit.Application
         {
             string path = MediaNameBuilder.Movie(title, 2000, ".mkv");
 
-            Assert.Equal($"peliculas/{expected} (2000)/{expected} (2000).mkv", path);
+            Assert.Equal($"movies/{expected} (2000)/{expected} (2000).mkv", path);
         }
 
         [Theory]

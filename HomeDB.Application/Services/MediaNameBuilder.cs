@@ -19,8 +19,8 @@ namespace HomeDB.Application.Services
     /// </summary>
     public static class MediaNameBuilder
     {
-        public const string MoviesFolderName = "peliculas";
-        public const string SeriesFolderName = "series";
+        public const string MoviesFolderName = "movies";
+        public const string SeriesFolderName = "shows";
 
         private const int MaxNameBytes = 255; //Límite de ext4
         private const int MinYear = 1900;
@@ -35,7 +35,7 @@ namespace HomeDB.Application.Services
         private static readonly Regex TitleFolderPattern = new Regex(
             @"^(.+) \(([0-9]{4})\)(?: \[tmdbid-([0-9]{1,9})\])?$", RegexOptions.CultureInvariant);
 
-        /// <summary>peliculas/Título (año)/Título (año).ext</summary>
+        /// <summary>movies/Título (año)/Título (año).ext</summary>
         /// <exception cref="InvalidOrganizeRequestException">Algún dato no sirve para formar el nombre.</exception>
         public static string Movie(string title, int year, string extension, int? tmdbId = null, string? versionLabel = null,
                                    SubtitleTag? subtitle = null)
@@ -46,7 +46,7 @@ namespace HomeDB.Application.Services
             return $"{MoviesFolderName}/{folder}/{FileName(name, extension, subtitle)}";
         }
 
-        /// <summary>series/Título (año)/Season 01/Título S01E02.ext</summary>
+        /// <summary>shows/Título (año)/Season 01/Título S01E02.ext</summary>
         /// <exception cref="InvalidOrganizeRequestException">Algún dato no sirve para formar el nombre.</exception>
         public static string Episode(string title, int year, int season, int episode, string extension, int? episodeEnd = null,
                                      int? tmdbId = null, SubtitleTag? subtitle = null)

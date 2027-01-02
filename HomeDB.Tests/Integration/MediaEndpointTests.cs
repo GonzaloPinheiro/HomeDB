@@ -72,9 +72,9 @@ namespace HomeDB.Tests.Integration
 
             using (Factory.UseMediaDisk(_mediaDiskPath))
             {
-                WriteFile("series/Dark (2017) [tmdbid-70523]/Season 01/Dark S01E01.mkv");
-                WriteFile("series/Lost (2004)/Season 01/Lost S01E01.mkv");
-                WriteFile("series/Sin año/x.mkv");
+                WriteFile("shows/Dark (2017) [tmdbid-70523]/Season 01/Dark S01E01.mkv");
+                WriteFile("shows/Lost (2004)/Season 01/Lost S01E01.mkv");
+                WriteFile("shows/Sin año/x.mkv");
 
                 HttpResponseMessage response = await Client.GetAsync(SeriesEndpoint);
 
@@ -103,15 +103,15 @@ namespace HomeDB.Tests.Integration
                 WriteFile("torrents/Dark.S01/e01.mkv");
                 WriteFile("torrents/Dark.S01/Subs/e01.srt");
                 WriteFile("torrents/Dark.S01/info.nfo");
-                WriteFile("series/Dark (2017)/Season 02/Dark S02E01.mkv");
+                WriteFile("shows/Dark (2017)/Season 02/Dark S02E01.mkv");
 
                 //La carpeta que ya existe se reutiliza aunque cambien las mayúsculas
                 OrganizePreviewDto[] preview = await ReadDataAsync<OrganizePreviewDto>(
                     await Client.PostAsJsonAsync($"{OrganizeEndpoint(torrentId)}/preview", request));
                 Assert.Equal(new[]
                 {
-                    new OrganizePreviewDto("e01.mkv", "series/Dark (2017)/Season 01/dark S01E01.mkv", false),
-                    new OrganizePreviewDto("Subs/e01.srt", "series/Dark (2017)/Season 01/dark S01E01.es.srt", false)
+                    new OrganizePreviewDto("e01.mkv", "shows/Dark (2017)/Season 01/dark S01E01.mkv", false),
+                    new OrganizePreviewDto("Subs/e01.srt", "shows/Dark (2017)/Season 01/dark S01E01.es.srt", false)
                 }, preview);
                 Assert.True(MediaFileExists("torrents/Dark.S01/e01.mkv"));
 
@@ -127,7 +127,7 @@ namespace HomeDB.Tests.Integration
                 //La API dice dónde ha quedado
                 ApiObjResponse<TorrentResponseDto>? torrent =
                     await Client.GetFromJsonAsync<ApiObjResponse<TorrentResponseDto>>($"/api/torrents/{torrentId}");
-                Assert.Equal("series/Dark (2017)", torrent!.Data!.OrganizedPath);
+                Assert.Equal("shows/Dark (2017)", torrent!.Data!.OrganizedPath);
             }
         }
 
@@ -149,9 +149,9 @@ namespace HomeDB.Tests.Integration
                 Torrent torrent = await GetTorrentAsync(torrentId);
                 Assert.Equal(TorrentPhase.Organized, torrent.Phase);
                 Assert.Null(torrent.ResultPath);
-                Assert.Equal("peliculas/Aliens (1986)", torrent.OrganizedPath);
+                Assert.Equal("movies/Aliens (1986)", torrent.OrganizedPath);
                 Assert.Empty(await ReadDataAsync<TorrentFileDto>(await Client.GetAsync(FilesEndpoint(torrentId))));
-                Assert.True(MediaFileExists("peliculas/Aliens (1986)/Aliens (1986).mkv"));
+                Assert.True(MediaFileExists("movies/Aliens (1986)/Aliens (1986).mkv"));
             }
         }
 
@@ -164,7 +164,7 @@ namespace HomeDB.Tests.Integration
             using (Factory.UseMediaDisk(_mediaDiskPath))
             {
                 WriteFile("torrents/Alien/a.mkv");
-                WriteFile("peliculas/Alien (1979)/Alien (1979).mkv");
+                WriteFile("movies/Alien (1979)/Alien (1979).mkv");
                 OrganizeTorrentRequestDto request = MovieRequest("Alien", 1979, "a.mkv");
 
                 OrganizePreviewDto[] preview = await ReadDataAsync<OrganizePreviewDto>(
@@ -238,7 +238,7 @@ namespace HomeDB.Tests.Integration
                 HttpResponseMessage both = await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), request);
 
                 Assert.Equal(HttpStatusCode.OK, both.StatusCode);
-                Assert.True(MediaFileExists("peliculas/Alien (1979)/Alien (1979).mkv"));
+                Assert.True(MediaFileExists("movies/Alien (1979)/Alien (1979).mkv"));
                 Assert.False(Directory.Exists(Path.Combine(_mediaDiskPath, "media", "torrents", "Alien")));
                 Assert.Equal(TorrentPhase.Organized, (await GetTorrentAsync(torrentId)).Phase);
             }
@@ -254,7 +254,7 @@ namespace HomeDB.Tests.Integration
             {
                 WriteFile("torrents/Alien/a.mkv");
                 WriteFile("torrents/Alien/info.nfo");
-                WriteFile("peliculas/Alien (1979)/Alien (1979).mkv");
+                WriteFile("movies/Alien (1979)/Alien (1979).mkv");
 
                 //El destino está ocupado: tampoco se borra
                 OrganizeTorrentRequestDto conflict = MovieRequest("Alien", 1979, "a.mkv");
@@ -264,7 +264,7 @@ namespace HomeDB.Tests.Integration
 
                 //Un archivo de la biblioteca, el mismo archivo para mover y borrar, y una petición vacía
                 await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), new OrganizeTorrentRequestDto
-                    { Delete = new List<string> { "info.nfo", "../../peliculas/Alien (1979)/Alien (1979).mkv" } }),
+                    { Delete = new List<string> { "info.nfo", "../../movies/Alien (1979)/Alien (1979).mkv" } }),
                     HttpStatusCode.NotFound, ApiErrorCodes.MediaItemNotFound);
                 OrganizeTorrentRequestDto repeated = MovieRequest("Otra", 1979, "a.mkv");
                 repeated.Delete.Add("a.mkv");
@@ -275,7 +275,7 @@ namespace HomeDB.Tests.Integration
 
                 Assert.True(MediaFileExists("torrents/Alien/a.mkv"));
                 Assert.True(MediaFileExists("torrents/Alien/info.nfo"));
-                Assert.True(MediaFileExists("peliculas/Alien (1979)/Alien (1979).mkv"));
+                Assert.True(MediaFileExists("movies/Alien (1979)/Alien (1979).mkv"));
             }
         }
 
@@ -292,14 +292,14 @@ namespace HomeDB.Tests.Integration
             {
                 WriteFile("torrents/Alien/a.mkv");
                 WriteFile("torrents/Otro/b.mkv");
-                WriteFile("peliculas/Alien (1979)/Alien (1979).mkv");
+                WriteFile("movies/Alien (1979)/Alien (1979).mkv");
 
                 HttpResponseMessage response = await Client.DeleteAsync(FilesEndpoint(torrentId));
 
                 Assert.Equal(HttpStatusCode.OK, response.StatusCode);
                 Assert.Equal(keepsAlien, MediaFileExists("torrents/Alien/a.mkv"));
                 Assert.True(MediaFileExists("torrents/Otro/b.mkv"));
-                Assert.True(MediaFileExists("peliculas/Alien (1979)/Alien (1979).mkv"));
+                Assert.True(MediaFileExists("movies/Alien (1979)/Alien (1979).mkv"));
                 Torrent torrent = await GetTorrentAsync(torrentId);
                 Assert.Equal(TorrentPhase.Organized, torrent.Phase);
                 Assert.Null(torrent.ResultPath);

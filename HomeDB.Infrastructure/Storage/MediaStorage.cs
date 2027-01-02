@@ -142,7 +142,7 @@ namespace HomeDB.Infrastructure.Storage
             }
         }
 
-        //Quita la carpeta del archivo y las superiores mientras estén vacías, sin tocar las de primer nivel (torrents, peliculas, series)
+        //Quita la carpeta del archivo y las superiores mientras estén vacías, sin tocar las de primer nivel (torrents, movies, shows)
         private static void RemoveEmptyFolders(string root, string filePath)
         {
             try

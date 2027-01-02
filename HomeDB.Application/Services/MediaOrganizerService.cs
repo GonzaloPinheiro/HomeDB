@@ -96,7 +96,7 @@ namespace HomeDB.Application.Services
                 {
                     _mediaStorage.MoveFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!, moves);
 
-                    //Apuntar dónde han quedado: "series/Dark (2017)", común a todos los archivos de la petición
+                    //Apuntar dónde han quedado: "shows/Dark (2017)", común a todos los archivos de la petición
                     torrent.OrganizedPath = string.Join('/', moves[0].To.Split('/').Take(2));
                 }
 
