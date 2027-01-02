@@ -51,6 +51,7 @@ namespace HomeDB.Tests.Unit.Application
         [InlineData(TorrentPhase.Queued)]
         [InlineData(TorrentPhase.Downloading)]
         [InlineData(TorrentPhase.Downloaded)]
+        [InlineData(TorrentPhase.Organized)]
         public async Task AddMagnetAsync_SameInfoHashWhileActive_ThrowsAlreadyExists(TorrentPhase phase)
         {
             _torrentRepository.Torrents.Add(new Torrent { Id = 1, InfoHash = HexHash, Phase = phase });
@@ -162,6 +163,7 @@ namespace HomeDB.Tests.Unit.Application
         [Theory]
         [InlineData(TorrentPhase.Queued)]
         [InlineData(TorrentPhase.Downloaded)]
+        [InlineData(TorrentPhase.Organized)]
         [InlineData(TorrentPhase.Cancelled)]
         [InlineData(TorrentPhase.Failed)]
         public async Task GetTorrentAsync_NotDownloading_IgnoresAStaleLiveStatus(TorrentPhase phase)
@@ -216,6 +218,7 @@ namespace HomeDB.Tests.Unit.Application
 
         [Theory]
         [InlineData(TorrentPhase.Downloaded)]
+        [InlineData(TorrentPhase.Organized)]
         [InlineData(TorrentPhase.Failed)]
         [InlineData(TorrentPhase.Cancelled)]
         [InlineData(TorrentPhase.Moving)]
@@ -240,6 +243,7 @@ namespace HomeDB.Tests.Unit.Application
 
         [Theory]
         [InlineData(TorrentPhase.Downloaded)]
+        [InlineData(TorrentPhase.Organized)]
         [InlineData(TorrentPhase.Failed)]
         [InlineData(TorrentPhase.Cancelled)]
         public async Task DeleteAsync_FinishedTorrent_RemovesTheRowAndAudits(TorrentPhase phase)

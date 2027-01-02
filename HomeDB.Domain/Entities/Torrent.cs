@@ -14,6 +14,7 @@ namespace HomeDB.Domain.Entities
         public string? Magnet { get; set; } // Enlace magnet con el que se añadió (null si se añadió con un .torrent)
         public string? TorrentFilePath { get; set; } // Ruta del .torrent guardado (null si se añadió con un magnet)
         public string? ResultPath { get; set; } // Ruta del resultado cuando termina la descarga
+        public string? OrganizedPath { get; set; } // Carpeta donde se organizó, relativa a la ubicación (p. ej. "shows/Dark (2017)"). Si fueron varias, la última
         public string? ErrorMessage { get; set; } // Motivo del fallo cuando la fase es Failed
         public int OwnerId { get; set; } // Id del usuario que añadió el torrent
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow; // Fecha y hora en que se añadió

@@ -47,6 +47,11 @@ namespace HomeDB.Domain.Common
         TorrentNotFound = 1032,
         TorrentInvalidPhase = 1033,
 
+        //Códigos de error relacionados con el organizador de medios
+        InvalidOrganizeRequest = 1034,
+        MediaItemNotFound = 1035,
+        MediaDestinationExists = 1036,
+
         //Codigos de errores críticos
         InternalError = 9999
     }

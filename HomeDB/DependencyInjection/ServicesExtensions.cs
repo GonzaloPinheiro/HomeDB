@@ -47,6 +47,7 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<IFileStorageService, FileStorageService>();
             services.AddSingleton<IStorageLocationResolver, StorageLocationResolver>();
             services.AddSingleton<IStorageAvailabilityService, StorageAvailabilityService>();
+            services.AddScoped<IMediaStorage, MediaStorage>();
             services.AddSingleton<StorageStartupValidator>();
             services.AddSingleton<StorageAvailabilityMonitor>();
             services.AddHostedService<StorageAvailabilityBackgroundService>(); //Background service
@@ -66,6 +67,7 @@ namespace HomeDB.DependencyInjection
             services.AddScoped<FilesService>();
             services.AddScoped<FoldersService>();
             services.AddScoped<ITorrentsService, TorrentsService>();
+            services.AddScoped<MediaOrganizerService>();
             services.AddSingleton<ITorrentProgressStore, TorrentProgressStore>();
             services.AddScoped<AuditService>();
             services.AddScoped<StatisticsService>();

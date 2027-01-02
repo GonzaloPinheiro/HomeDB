@@ -19,5 +19,7 @@ namespace HomeDB.Domain.Common
         public const string AddTorrent = "ADD_TORRENT";
         public const string CancelTorrent = "CANCEL_TORRENT";
         public const string DeleteTorrent = "DELETE_TORRENT";
+        public const string OrganizeMedia = "ORGANIZE_MEDIA";
+        public const string DeleteTorrentFiles = "DELETE_TORRENT_FILES";
     }
 }

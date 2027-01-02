@@ -14,8 +14,8 @@
 - Antes de acceder, `EnsureAvailable(diskKey, forWrite)`. Nunca `Directory.CreateDirectory`
   antes: sin el disco montado crearía la carpeta en el disco principal.
 - También antes de borrar: si no, el borrado "funciona" y el fichero queda huérfano.
-- Usa `IFileStorageService`, que ya lo comprueba. Hoy `UploadService`, `BackupService` y
-  `TorrentResultMover` hacen E/S directa; no añadas más casos sin preguntar.
+- Usa `IFileStorageService`, que ya lo comprueba. Hoy `UploadService`, `BackupService`,
+  `TorrentResultMover` y `MediaStorage` hacen E/S directa; no añadas más casos sin preguntar.
 
 ## Arranque y ejecución
 - Antes de migrar, `ValidateStorageDisksAsync`: un disco Required ausente impide arrancar;
@@ -47,6 +47,23 @@
   nombres y tamaños, renombra y borra el origen.
 - `TorrentResultMover` comprueba los dos discos antes de tocar nada, solo mueve rutas de
   dentro de la carpeta de descargas y rechaza un origen que sea un enlace.
+
+## Organizador de medios
+- `MediaOrganizerService` mueve lo descargado de `media/torrents` a `media/movies` o `media/shows`, siempre
+  dentro de la ubicación de destino del torrent. No sobrescribe; si falla uno, devuelve los ya movidos.
+- Borra archivos sueltos o la descarga entera, de forma definitiva y solo dentro de `media/torrents`. Lo suelto, cuando
+  todo lo demás ya se ha movido.
+- Del cliente solo se admiten rutas que estén en la lista de archivos del torrent.
+- De `ResultPath` solo se usa el nombre. Pasa a null cuando la carpeta del torrent queda vacía.
+- `OrganizedPath` guarda la carpeta donde se organizó (`shows/Dark (2017)`), relativa a la ubicación. Si un torrent se
+  reparte en varias, solo la última.
+
+### Aplazado: limpiador de sobrantes (fase 6)
+No está programado: primero se usa lo que hay y se decide según los problemas que salgan. Lo acordado:
+- Lista lo que hay en `media/torrents` sin torrent en la base de datos y borra solo lo que se elija. Nada automático.
+- No toca `media/movies`, `media/shows` ni las descargas en curso.
+- Antes de borrar vuelve a comprobarlo, y espera si hay algún torrent en `Moving`.
+- Con una base de datos antigua o vacía, todo parecería sobrante.
 
 ## Backups
 - Origen: ubicaciones con `IncludeInBackup`, un `rsync` cada una a `backup_actual/<clave>`.

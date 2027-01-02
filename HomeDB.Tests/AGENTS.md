@@ -9,7 +9,7 @@
 - Usa el `Client` de la base (HTTPS, para las cookies Secure).
 - `Factory.CreateUserAsync` crea usuarios sin módulos: un no Admin recibe 403 hasta
   que se los actives.
-- `SimulateDiskUnavailable`, `LimitStorage` y `LimitSingleUpload` siempre con `using`.
+- `SimulateDiskUnavailable`, `LimitStorage`, `LimitSingleUpload` y `UseMediaDisk` siempre con `using`.
 - Para una segunda instancia de la API: `CreateIsolatedDatabaseAsync`.
 - El rate limiting está desactivado.
 
