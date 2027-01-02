@@ -93,7 +93,12 @@ namespace HomeDB.Application.Services
 
                 //Mover los archivos y quitar las carpetas vacías. Si falla uno, devuelve a su sitio los ya movidos y lanza el error.
                 if (moves.Count > 0)
+                {
                     _mediaStorage.MoveFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!, moves);
+
+                    //Apuntar dónde han quedado: "series/Dark (2017)", común a todos los archivos de la petición
+                    torrent.OrganizedPath = string.Join('/', moves[0].To.Split('/').Take(2));
+                }
 
                 //Borrar lo indicado, solo cuando todo lo demás ya se ha movido
                 if (request.Delete.Count > 0)

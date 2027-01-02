@@ -123,11 +123,16 @@ namespace HomeDB.Tests.Integration
                 Assert.Equal("info.nfo", Assert.Single(result.RemainingFiles).Path);
                 Assert.All(preview, move => Assert.True(MediaFileExists(move.To)));
                 Assert.Equal(TorrentPhase.Organized, (await GetTorrentAsync(torrentId)).Phase);
+
+                //La API dice dónde ha quedado
+                ApiObjResponse<TorrentResponseDto>? torrent =
+                    await Client.GetFromJsonAsync<ApiObjResponse<TorrentResponseDto>>($"/api/torrents/{torrentId}");
+                Assert.Equal("series/Dark (2017)", torrent!.Data!.OrganizedPath);
             }
         }
 
         [Fact]
-        public async Task Organize_InTwoSteps_StaysDownloadedUntilNoVideoIsLeft_AndThenForgetsItsFolder()
+        public async Task Organize_InTwoSteps_StaysDownloadedUntilNoVideoIsLeft_AndKeepsTheLastFolder()
         {
             int userId = await CreateUserAndLoginAsync(RolesList.Admin);
             int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, "/das/pool1/media/torrents/Pack");
@@ -144,6 +149,7 @@ namespace HomeDB.Tests.Integration
                 Torrent torrent = await GetTorrentAsync(torrentId);
                 Assert.Equal(TorrentPhase.Organized, torrent.Phase);
                 Assert.Null(torrent.ResultPath);
+                Assert.Equal("peliculas/Aliens (1986)", torrent.OrganizedPath);
                 Assert.Empty(await ReadDataAsync<TorrentFileDto>(await Client.GetAsync(FilesEndpoint(torrentId))));
                 Assert.True(MediaFileExists("peliculas/Aliens (1986)/Aliens (1986).mkv"));
             }
@@ -223,7 +229,9 @@ namespace HomeDB.Tests.Integration
                     new OrganizeTorrentRequestDto { Delete = new List<string> { "info.nfo" } });
                 Assert.Equal(HttpStatusCode.OK, onlyDelete.StatusCode);
                 Assert.False(MediaFileExists("torrents/Alien/info.nfo"));
-                Assert.Equal(TorrentPhase.Downloaded, (await GetTorrentAsync(torrentId)).Phase);
+                Torrent afterDelete = await GetTorrentAsync(torrentId);
+                Assert.Equal(TorrentPhase.Downloaded, afterDelete.Phase);
+                Assert.Null(afterDelete.OrganizedPath);
 
                 OrganizeTorrentRequestDto request = MovieRequest("Alien", 1979, "a.mkv");
                 request.Delete.Add("sample.mkv");

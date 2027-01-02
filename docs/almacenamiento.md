@@ -55,6 +55,8 @@
   todo lo demás ya se ha movido.
 - Del cliente solo se admiten rutas que estén en la lista de archivos del torrent.
 - De `ResultPath` solo se usa el nombre. Pasa a null cuando la carpeta del torrent queda vacía.
+- `OrganizedPath` guarda la carpeta donde se organizó (`series/Dark (2017)`), relativa a la ubicación. Si un torrent se
+  reparte en varias, solo la última.
 
 ## Backups
 - Origen: ubicaciones con `IncludeInBackup`, un `rsync` cada una a `backup_actual/<clave>`.

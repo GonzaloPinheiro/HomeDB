@@ -163,7 +163,7 @@ namespace HomeDB.Application.Services
             return new TorrentResponseDto(torrent.Id, torrent.InfoHash, torrent.Name, torrent.Type, torrent.Phase,
                                           torrent.DestinationLocationKey, torrent.ErrorMessage, torrent.OwnerId,
                                           torrent.CreatedAt, torrent.UpdatedAt,
-                                          live?.Progress, live?.SizeBytes, live?.DownloadSpeedBytes);
+                                          live?.Progress, live?.SizeBytes, live?.DownloadSpeedBytes, torrent.OrganizedPath);
         }
     }
 }

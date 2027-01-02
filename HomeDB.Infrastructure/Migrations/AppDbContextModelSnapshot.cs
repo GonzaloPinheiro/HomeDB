@@ -465,6 +465,10 @@ namespace HomeDB.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("name");
 
+                    b.Property<string>("OrganizedPath")
+                        .HasColumnType("text")
+                        .HasColumnName("organized_path");
+
                     b.Property<int>("OwnerId")
                         .HasColumnType("integer")
                         .HasColumnName("owner_id");
