@@ -51,6 +51,8 @@
 ## Organizador de medios
 - `MediaOrganizerService` mueve lo descargado de `media/torrents` a `media/peliculas` o `media/series`, siempre
   dentro de la ubicación de destino del torrent. No sobrescribe; si falla uno, devuelve los ya movidos.
+- Borra archivos sueltos o la descarga entera, de forma definitiva y solo dentro de `media/torrents`. Lo suelto, cuando
+  todo lo demás ya se ha movido.
 - Del cliente solo se admiten rutas que estén en la lista de archivos del torrent.
 - De `ResultPath` solo se usa el nombre. Pasa a null cuando la carpeta del torrent queda vacía.
 

@@ -118,6 +118,32 @@ namespace HomeDB.Tests.Unit.Infrastructure
         }
 
         [Fact]
+        public void DeleteFiles_DeletesOnlyThoseAndRemovesTheEmptyFolders()
+        {
+            WriteFile("torrents/Dark/e01.mkv", 1);
+            WriteFile("torrents/Dark/Sample/sample.mkv", 1);
+
+            _storage.DeleteFiles("media", "torrents/Dark", new[] { "Sample/sample.mkv" });
+
+            Assert.False(_storage.Exists("media", "torrents/Dark/Sample"));
+            Assert.Equal("e01.mkv", Assert.Single(_storage.ListFiles("media", "torrents/Dark")).Path);
+        }
+
+        [Fact]
+        public void DeleteDownload_DeletesFolderOrFile_AndNothingElse()
+        {
+            WriteFile("torrents/Dark/Subs/e01.srt", 1);
+            WriteFile("torrents/matrix.mkv", 1);
+            WriteFile("torrents/Otro/otro.mkv", 1);
+
+            _storage.DeleteDownload("media", "torrents/Dark");
+            _storage.DeleteDownload("media", "torrents/matrix.mkv");
+            _storage.DeleteDownload("media", "torrents/no-existe");
+
+            Assert.Equal("Otro/otro.mkv", Assert.Single(_storage.ListFiles("media", "torrents")).Path);
+        }
+
+        [Fact]
         public void WithoutTheDisk_Throws()
         {
             File.Delete(MarkerPath);
@@ -126,6 +152,8 @@ namespace HomeDB.Tests.Unit.Infrastructure
             Assert.Throws<StorageLocationUnavailableException>(() => _storage.ListFolders("media", "series"));
             Assert.Throws<StorageLocationUnavailableException>(
                 () => _storage.MoveFiles("media", "torrents/Dark", new[] { new MediaFileMove("a.mkv", "series/a.mkv") }));
+            Assert.Throws<StorageLocationUnavailableException>(() => _storage.DeleteFiles("media", "torrents/Dark", new[] { "a.mkv" }));
+            Assert.Throws<StorageLocationUnavailableException>(() => _storage.DeleteDownload("media", "torrents/Dark"));
             Assert.False(Directory.Exists(Path.Combine(_root, "media")));
         }
 

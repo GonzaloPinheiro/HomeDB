@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using HomeDB.Domain.Common.Enums;
 
 namespace HomeDB.Application.DTOs
@@ -9,7 +8,7 @@ namespace HomeDB.Application.DTOs
     //DTO para la respuesta con una serie ya organizada
     public record SeriesDto(string Title, int Year, int? TmdbId);
 
-    //DTO para organizar archivos de un torrent terminado. Lo que no va en Files se queda donde está.
+    //DTO para organizar archivos de un torrent terminado. Lo que no va en Files ni en Delete se queda donde está.
     public class OrganizeTorrentRequestDto
     {
         public MediaType Type { get; set; }
@@ -17,8 +16,8 @@ namespace HomeDB.Application.DTOs
         public int Year { get; set; }
         public int? TmdbId { get; set; }
         public string? VersionLabel { get; set; } //Solo películas: distingue dos versiones de la misma
-        [MinLength(1)]
         public List<OrganizeFileDto> Files { get; set; } = new List<OrganizeFileDto>();
+        public List<string> Delete { get; set; } = new List<string>(); //Archivos que se borran. Puede ir sin Files, y entonces sobra lo demás
     }
 
     //Archivo que se organiza. Season y Episode son obligatorios en las series, y Language en los subtítulos.

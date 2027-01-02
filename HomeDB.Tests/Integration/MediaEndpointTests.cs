@@ -10,7 +10,7 @@ using System.Net.Http.Json;
 
 namespace HomeDB.Tests.Integration
 {
-    //Tests de integración del organizador: archivos de un torrent, series existentes, vista previa y organizar.
+    //Tests de integración del organizador: archivos de un torrent, series existentes, vista previa, organizar y borrar.
     public sealed class MediaEndpointTests : IntegrationTestBase, IDisposable
     {
         //Variables y objetos
@@ -206,6 +206,107 @@ namespace HomeDB.Tests.Integration
             }
         }
 
+        [Fact]
+        public async Task Organize_WithDelete_MovesAndDeletesWhatWasAsked()
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, "/das/pool1/media/torrents/Alien");
+
+            using (Factory.UseMediaDisk(_mediaDiskPath))
+            {
+                WriteFile("torrents/Alien/a.mkv");
+                WriteFile("torrents/Alien/sample.mkv");
+                WriteFile("torrents/Alien/info.nfo");
+
+                //Solo borrar: sin Files no hacen falta título ni tipo
+                HttpResponseMessage onlyDelete = await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId),
+                    new OrganizeTorrentRequestDto { Delete = new List<string> { "info.nfo" } });
+                Assert.Equal(HttpStatusCode.OK, onlyDelete.StatusCode);
+                Assert.False(MediaFileExists("torrents/Alien/info.nfo"));
+                Assert.Equal(TorrentPhase.Downloaded, (await GetTorrentAsync(torrentId)).Phase);
+
+                OrganizeTorrentRequestDto request = MovieRequest("Alien", 1979, "a.mkv");
+                request.Delete.Add("sample.mkv");
+                HttpResponseMessage both = await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), request);
+
+                Assert.Equal(HttpStatusCode.OK, both.StatusCode);
+                Assert.True(MediaFileExists("peliculas/Alien (1979)/Alien (1979).mkv"));
+                Assert.False(Directory.Exists(Path.Combine(_mediaDiskPath, "media", "torrents", "Alien")));
+                Assert.Equal(TorrentPhase.Organized, (await GetTorrentAsync(torrentId)).Phase);
+            }
+        }
+
+        [Fact]
+        public async Task Organize_WithInvalidDelete_DeletesNothing()
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, "/das/pool1/media/torrents/Alien");
+
+            using (Factory.UseMediaDisk(_mediaDiskPath))
+            {
+                WriteFile("torrents/Alien/a.mkv");
+                WriteFile("torrents/Alien/info.nfo");
+                WriteFile("peliculas/Alien (1979)/Alien (1979).mkv");
+
+                //El destino está ocupado: tampoco se borra
+                OrganizeTorrentRequestDto conflict = MovieRequest("Alien", 1979, "a.mkv");
+                conflict.Delete.Add("info.nfo");
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), conflict),
+                                       HttpStatusCode.Conflict, ApiErrorCodes.MediaDestinationExists);
+
+                //Un archivo de la biblioteca, el mismo archivo para mover y borrar, y una petición vacía
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), new OrganizeTorrentRequestDto
+                    { Delete = new List<string> { "info.nfo", "../../peliculas/Alien (1979)/Alien (1979).mkv" } }),
+                    HttpStatusCode.NotFound, ApiErrorCodes.MediaItemNotFound);
+                OrganizeTorrentRequestDto repeated = MovieRequest("Otra", 1979, "a.mkv");
+                repeated.Delete.Add("a.mkv");
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), repeated),
+                                       HttpStatusCode.BadRequest, ApiErrorCodes.InvalidOrganizeRequest);
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), new OrganizeTorrentRequestDto()),
+                                       HttpStatusCode.BadRequest, ApiErrorCodes.InvalidOrganizeRequest);
+
+                Assert.True(MediaFileExists("torrents/Alien/a.mkv"));
+                Assert.True(MediaFileExists("torrents/Alien/info.nfo"));
+                Assert.True(MediaFileExists("peliculas/Alien (1979)/Alien (1979).mkv"));
+            }
+        }
+
+        [Theory]
+        [InlineData("/das/pool1/media/torrents/Alien", false)]
+        [InlineData("/das/pool1/media/torrents/no-existe", true)]
+        [InlineData("/das/pool1/media/torrents/..", true)] //Nunca debe borrar la ubicación entera
+        public async Task DeleteTorrentFiles_DeletesOnlyItsFolder_AndEndsAsOrganized(string resultPath, bool keepsAlien)
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, resultPath);
+
+            using (Factory.UseMediaDisk(_mediaDiskPath))
+            {
+                WriteFile("torrents/Alien/a.mkv");
+                WriteFile("torrents/Otro/b.mkv");
+                WriteFile("peliculas/Alien (1979)/Alien (1979).mkv");
+
+                HttpResponseMessage response = await Client.DeleteAsync(FilesEndpoint(torrentId));
+
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                Assert.Equal(keepsAlien, MediaFileExists("torrents/Alien/a.mkv"));
+                Assert.True(MediaFileExists("torrents/Otro/b.mkv"));
+                Assert.True(MediaFileExists("peliculas/Alien (1979)/Alien (1979).mkv"));
+                Torrent torrent = await GetTorrentAsync(torrentId);
+                Assert.Equal(TorrentPhase.Organized, torrent.Phase);
+                Assert.Null(torrent.ResultPath);
+            }
+        }
+
+        [Fact]
+        public async Task DeleteTorrentFiles_UnfinishedTorrent_Returns409()
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Moving, "/storage/torrents/downloading/Alien");
+
+            await AssertErrorAsync(await Client.DeleteAsync(FilesEndpoint(torrentId)), HttpStatusCode.Conflict, ApiErrorCodes.TorrentInvalidPhase);
+        }
+
         //La API de pruebas hereda el disco de medios de appsettings.json, que no existe aquí
         [Fact]
         public async Task WithoutTheMediaDisk_Returns503()
@@ -217,6 +318,11 @@ namespace HomeDB.Tests.Integration
             await AssertErrorAsync(SeriesEndpoint, HttpStatusCode.ServiceUnavailable, ApiErrorCodes.StorageLocationUnavailable);
             await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), MovieRequest("Dark", 2017, "a.mkv")),
                                    HttpStatusCode.ServiceUnavailable, ApiErrorCodes.StorageLocationUnavailable);
+
+            //Sin el disco no se puede saber si los archivos siguen ahí: el torrent no cambia de fase
+            await AssertErrorAsync(await Client.DeleteAsync(FilesEndpoint(torrentId)),
+                                   HttpStatusCode.ServiceUnavailable, ApiErrorCodes.StorageLocationUnavailable);
+            Assert.Equal(TorrentPhase.Downloaded, (await GetTorrentAsync(torrentId)).Phase);
         }
 
         [Fact]
@@ -228,6 +334,7 @@ namespace HomeDB.Tests.Integration
             await AssertErrorAsync(SeriesEndpoint, HttpStatusCode.Forbidden, ApiErrorCodes.Unauthorized);
             await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(1), MovieRequest("Dark", 2017, "a.mkv")),
                                    HttpStatusCode.Forbidden, ApiErrorCodes.Unauthorized);
+            await AssertErrorAsync(await Client.DeleteAsync(FilesEndpoint(1)), HttpStatusCode.Forbidden, ApiErrorCodes.Unauthorized);
         }
 
         public void Dispose()

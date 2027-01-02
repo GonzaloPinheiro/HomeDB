@@ -152,7 +152,7 @@ namespace HomeDB.Controllers
         }
 
         /// <summary>
-        /// Mueve y renombra los archivos indicados de un torrent a la carpeta de películas o de series.
+        /// Mueve y renombra los archivos indicados de un torrent a la carpeta de películas o de series, y borra los que se pidan.
         /// </summary>
         [HttpPost("{torrentId:int}/organize")]
         public async Task<IActionResult> OrganizeAsync([FromRoute] int torrentId, [FromBody] OrganizeTorrentRequestDto dto, CancellationToken cToken)
@@ -170,6 +170,30 @@ namespace HomeDB.Controllers
 
             //Organizar los archivos
             OrganizeResultDto result = await _mediaOrganizerService.OrganizeAsync(torrentId, dto, cToken);
+
+            //Todo Ok
+            return StatusCode(200, ApiObjResponse<OrganizeResultDto>.Success(result));
+        }
+
+        /// <summary>
+        /// Borra definitivamente los archivos que quedan en la descarga de un torrent. No toca lo ya organizado ni el registro.
+        /// </summary>
+        [HttpDelete("{torrentId:int}/files")]
+        public async Task<IActionResult> DeleteTorrentFilesAsync([FromRoute] int torrentId, CancellationToken cToken)
+        {
+            //Variables y objetos
+            string correlationId = GetCorrelationId();
+            int userId = GetUserId();
+
+            //Comienza scope: registra entrada automáticamente y registrará salida al finalizar using.
+            await using OperationLogScope scope = _logger.BeginScope(
+                source: "HomeDB.Controllers.TorrentsController",
+                operation: "DeleteTorrentFilesAsync()",
+                correlationId: correlationId,
+                userId: userId.ToString());
+
+            //Borrar los archivos del torrent solicitado
+            OrganizeResultDto result = await _mediaOrganizerService.DeleteFilesAsync(torrentId, cToken);
 
             //Todo Ok
             return StatusCode(200, ApiObjResponse<OrganizeResultDto>.Success(result));

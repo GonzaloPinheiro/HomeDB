@@ -96,6 +96,32 @@ namespace HomeDB.Infrastructure.Storage
         }
 
         /// <summary>Mueve el archivo a su destino y quita las carpetas vacías que deje. Lanza si falla.</summary>
+        /// <inheritdoc />
+        public void DeleteFiles(string locationKey, string sourcePath, IReadOnlyList<string> files)
+        {
+            string source = Resolve(locationKey, sourcePath, forWrite: true);
+            string root = Resolve(locationKey, string.Empty, forWrite: true);
+            bool isSingleFile = File.Exists(source);
+
+            foreach (string file in files)
+            {
+                string path = isSingleFile ? source : Path.GetFullPath(Path.Combine(source, file));
+                File.Delete(path);
+                RemoveEmptyFolders(root, path);
+            }
+        }
+
+        /// <inheritdoc />
+        public void DeleteDownload(string locationKey, string sourcePath)
+        {
+            string source = Resolve(locationKey, sourcePath, forWrite: true);
+
+            if (Directory.Exists(source))
+                Directory.Delete(source, recursive: true);
+            else if (File.Exists(source))
+                File.Delete(source);
+        }
+
         private static void MoveFile(string root, string from, string to)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);

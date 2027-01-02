@@ -35,5 +35,20 @@ namespace HomeDB.Domain.Interfaces.Services
         /// <param name="moves">Qué mover y adónde.</param>
         /// <exception cref="HomeDB.Domain.Exceptions.StorageLocationUnavailableException">El disco no está disponible.</exception>
         void MoveFiles(string locationKey, string sourcePath, IReadOnlyList<MediaFileMove> moves);
+
+        /// <summary>
+        /// Borra archivos de una descarga y quita las carpetas que queden vacías. No se puede deshacer.
+        /// </summary>
+        /// <param name="locationKey">Ubicación de medios.</param>
+        /// <param name="sourcePath">Carpeta o archivo suelto de la descarga, relativa a la ubicación.</param>
+        /// <param name="files">Archivos que se borran, relativos a la descarga.</param>
+        /// <exception cref="HomeDB.Domain.Exceptions.StorageLocationUnavailableException">El disco no está disponible.</exception>
+        void DeleteFiles(string locationKey, string sourcePath, IReadOnlyList<string> files);
+
+        /// <summary>
+        /// Borra una descarga entera, sea carpeta o archivo suelto. No hace nada si ya no existe. No se puede deshacer.
+        /// </summary>
+        /// <exception cref="HomeDB.Domain.Exceptions.StorageLocationUnavailableException">El disco no está disponible.</exception>
+        void DeleteDownload(string locationKey, string sourcePath);
     }
 }

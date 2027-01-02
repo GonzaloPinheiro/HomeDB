@@ -68,11 +68,12 @@ namespace HomeDB.Application.Services
         }
 
         /// <summary>
-        /// Mueve y renombra los archivos indicados. Si no queda ningún vídeo en la descarga, el torrent pasa a Organized.
+        /// Mueve y renombra los archivos indicados en Files y, si todo ha ido bien, borra los de Delete. Si no queda ningún vídeo
+        /// en la descarga, el torrent pasa a Organized.
         /// </summary>
         /// <exception cref="InvalidOrganizeRequestException">Los datos no sirven para formar los nombres.</exception>
         /// <exception cref="MediaItemNotFoundException">Alguno de los archivos no está en el torrent.</exception>
-        /// <exception cref="MediaDestinationExistsException">Algún destino está ocupado. No se mueve nada.</exception>
+        /// <exception cref="MediaDestinationExistsException">Algún destino está ocupado. No se mueve ni se borra nada.</exception>
         public async Task<OrganizeResultDto> OrganizeAsync(int torrentId, OrganizeTorrentRequestDto request, CancellationToken cToken)
         {
             //Solo una petición a la vez: entre comprobar que el destino está libre y mover no debe colarse otra
@@ -91,26 +92,57 @@ namespace HomeDB.Application.Services
                     throw new MediaDestinationExistsException(conflict.To);
 
                 //Mover los archivos y quitar las carpetas vacías. Si falla uno, devuelve a su sitio los ya movidos y lanza el error.
-                _mediaStorage.MoveFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!, moves);
+                if (moves.Count > 0)
+                    _mediaStorage.MoveFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!, moves);
 
-                //Ya se ha movido: lo que queda no se cancela aunque el cliente se desconecte
-                IReadOnlyList<MediaFileEntry> remaining = _mediaStorage.ListFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!);
+                //Borrar lo indicado, solo cuando todo lo demás ya se ha movido
+                if (request.Delete.Count > 0)
+                    _mediaStorage.DeleteFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!, request.Delete);
 
-                //Si no queda ningún vídeo, el torrent pasa a Organized. Si queda alguno, sigue en Downloaded aunque no haya nada más.
-                if (!remaining.Any(file => GetKind(file.Path) == MediaFileKind.Video))
-                    torrent.Phase = TorrentPhase.Organized;
-
-                //Sin archivos, el nombre queda libre y podría usarlo otra descarga: este torrent ya no debe apuntar ahí
-                if (remaining.Count == 0)
-                    torrent.ResultPath = null;
-
-                torrent.UpdatedAt = DateTime.UtcNow;
-                await _torrentRepository.SaveChangesAsync(CancellationToken.None);
+                //Guardar el estado en el que queda el torrent
+                OrganizeResultDto result = await SaveStateAsync(torrent);
 
                 //AuditLog
-                await _auditService.LogAsync(AuditLogActions.OrganizeMedia, nameof(Torrent), torrent.Id, torrent.Name, CancellationToken.None);
+                if (moves.Count > 0)
+                    await _auditService.LogAsync(AuditLogActions.OrganizeMedia, nameof(Torrent), torrent.Id, torrent.Name, CancellationToken.None);
+                if (request.Delete.Count > 0)
+                    await _auditService.LogAsync(AuditLogActions.DeleteTorrentFiles, nameof(Torrent), torrent.Id, torrent.Name, CancellationToken.None);
 
-                return new OrganizeResultDto(torrent.Phase, remaining.Select(MapToDto).ToList());
+                return result;
+            }
+            finally
+            {
+                OrganizeLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// Borra todo lo que queda en la descarga de un torrent, que pasa a Organized. Si ya no queda nada, solo cambia la fase.
+        /// No toca lo que ya se haya organizado.
+        /// </summary>
+        /// <exception cref="TorrentNotFoundException">No existe el torrent.</exception>
+        /// <exception cref="TorrentInvalidPhaseException">El torrent no ha terminado.</exception>
+        public async Task<OrganizeResultDto> DeleteFilesAsync(int torrentId, CancellationToken cToken)
+        {
+            //El mismo bloqueo que al organizar: no se borra una carpeta de la que se están moviendo archivos
+            await OrganizeLock.WaitAsync(cToken);
+            try
+            {
+                //Obtener el torrent por su id y comprobar que está terminado
+                Torrent torrent = await GetFinishedTorrentAsync(torrentId, cToken, asNoTracking: false);
+
+                //Borrar la descarga. Si el disco no está disponible lanza el error y el torrent no cambia.
+                string? downloadPath = GetDownloadPath(torrent);
+                if (downloadPath != null)
+                    _mediaStorage.DeleteDownload(torrent.DestinationLocationKey, downloadPath);
+
+                //Guardar el estado en el que queda el torrent
+                OrganizeResultDto result = await SaveStateAsync(torrent);
+
+                //AuditLog
+                await _auditService.LogAsync(AuditLogActions.DeleteTorrentFiles, nameof(Torrent), torrent.Id, torrent.Name, CancellationToken.None);
+
+                return result;
             }
             finally
             {
@@ -158,6 +190,29 @@ namespace HomeDB.Application.Services
             return torrent;
         }
 
+        //Actualiza el torrent según lo que queda en su descarga. Los archivos ya se han movido o borrado, así que no se cancela
+        //aunque el cliente se desconecte.
+        private async Task<OrganizeResultDto> SaveStateAsync(Torrent torrent)
+        {
+            string? downloadPath = GetDownloadPath(torrent);
+            IReadOnlyList<MediaFileEntry> remaining = downloadPath == null
+                ? new List<MediaFileEntry>()
+                : _mediaStorage.ListFiles(torrent.DestinationLocationKey, downloadPath);
+
+            //Si no queda ningún vídeo, el torrent pasa a Organized. Si queda alguno, se queda en la fase en la que estaba.
+            if (!remaining.Any(file => GetKind(file.Path) == MediaFileKind.Video))
+                torrent.Phase = TorrentPhase.Organized;
+
+            //Sin archivos, el nombre queda libre y podría usarlo otra descarga: este torrent ya no debe apuntar ahí
+            if (remaining.Count == 0)
+                torrent.ResultPath = null;
+
+            torrent.UpdatedAt = DateTime.UtcNow;
+            await _torrentRepository.SaveChangesAsync(CancellationToken.None);
+
+            return new OrganizeResultDto(torrent.Phase, remaining.Select(MapToDto).ToList());
+        }
+
         //Archivos que quedan en la descarga. Si está sin organizar, debe haber alguno.
         private IReadOnlyList<TorrentFileDto> ListFiles(Torrent torrent)
         {
@@ -177,14 +232,20 @@ namespace HomeDB.Application.Services
         private static string? GetDownloadPath(Torrent torrent)
         {
             string? name = Path.GetFileName(torrent.ResultPath);
-            return string.IsNullOrEmpty(name) ? null : Path.Combine(TorrentFinalizerService.DestinationFolderName, name);
+
+            //"." y ".." serían la propia carpeta de descargas y la ubicación entera: no se pueden mover ni borrar
+            return string.IsNullOrEmpty(name) || name is "." or ".." ? null : Path.Combine(TorrentFinalizerService.DestinationFolderName, name);
         }
 
-        //Calcula el destino de cada archivo pedido. Solo admite rutas de la lista de archivos del torrent, así que no se puede salir de ella.
+        //Comprueba los archivos pedidos y calcula el destino de los que se mueven. Solo admite rutas de la lista de archivos del torrent, así que no se puede salir de ella.
         private IReadOnlyList<MediaFileMove> BuildMoves(Torrent torrent, OrganizeTorrentRequestDto request)
         {
+            List<string> paths = request.Files.Select(file => file.Path).Concat(request.Delete).ToList();
+            if (paths.Count == 0 || paths.Distinct().Count() != paths.Count)
+                throw new InvalidOrganizeRequestException("there are no files or one is repeated");
+
             HashSet<string> available = ListFiles(torrent).Select(file => file.Path).ToHashSet();
-            if (!request.Files.All(file => available.Contains(file.Path)))
+            if (!paths.All(available.Contains))
                 throw new MediaItemNotFoundException(torrent.Id);
 
             string typeFolder = request.Type == MediaType.Movie ? MediaNameBuilder.MoviesFolderName : MediaNameBuilder.SeriesFolderName;
@@ -194,9 +255,8 @@ namespace HomeDB.Application.Services
                 .Select(file => new MediaFileMove(file.Path, ReuseFolder(BuildTarget(request, file), existingFolders)))
                 .ToList();
 
-            if (moves.DistinctBy(move => move.From).Count() != moves.Count
-                || moves.DistinctBy(move => move.To, StringComparer.OrdinalIgnoreCase).Count() != moves.Count)
-                throw new InvalidOrganizeRequestException("a file is repeated or two files would have the same name");
+            if (moves.DistinctBy(move => move.To, StringComparer.OrdinalIgnoreCase).Count() != moves.Count)
+                throw new InvalidOrganizeRequestException("two files would have the same name");
 
             return moves;
         }
