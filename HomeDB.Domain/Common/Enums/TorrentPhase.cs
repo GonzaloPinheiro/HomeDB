@@ -10,6 +10,7 @@ namespace HomeDB.Domain.Common.Enums
         Downloaded = 3,  //Descarga terminada y archivos ya en su ubicación de destino (ResultPath)
         Failed = 4,
         Cancelled = 5,
-        Moving = 6       //Descarga terminada; los archivos se están moviendo del disco de descargas a su destino (ResultPath = origen)
+        Moving = 6,      //Descarga terminada; los archivos se están moviendo del disco de descargas a su destino (ResultPath = origen)
+        Organized = 7    //El usuario ya lo ha organizado: no queda ningún vídeo en su carpeta de descarga
     }
 }

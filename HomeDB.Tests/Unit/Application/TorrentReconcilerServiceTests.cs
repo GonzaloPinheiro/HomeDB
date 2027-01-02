@@ -288,10 +288,12 @@ namespace HomeDB.Tests.Unit.Application
             Assert.False(result.HasChanges);
         }
 
-        [Fact]
-        public async Task Reconcile_DownloadedTorrentStillInTheEngine_IsRemovedKeepingItsFiles()
+        [Theory]
+        [InlineData(TorrentPhase.Downloaded)]
+        [InlineData(TorrentPhase.Organized)]
+        public async Task Reconcile_FinishedTorrentStillInTheEngine_IsRemovedKeepingItsFiles(TorrentPhase phase)
         {
-            AddTorrent(HashA, TorrentPhase.Downloaded);
+            AddTorrent(HashA, phase);
             _engine.Items.Add(Item(HashA, progress: 1, completed: true));
             TorrentReconcilerService service = CreateService();
 

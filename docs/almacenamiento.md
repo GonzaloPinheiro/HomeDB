@@ -48,6 +48,12 @@
 - `TorrentResultMover` comprueba los dos discos antes de tocar nada, solo mueve rutas de
   dentro de la carpeta de descargas y rechaza un origen que sea un enlace.
 
+## Organizador de medios
+- `MediaOrganizerService` mueve lo descargado de `media/torrents` a `media/peliculas` o `media/series`, siempre
+  dentro de la ubicación de destino del torrent. No sobrescribe; si falla uno, devuelve los ya movidos.
+- Del cliente solo se admiten rutas que estén en la lista de archivos del torrent.
+- De `ResultPath` solo se usa el nombre. Pasa a null cuando la carpeta del torrent queda vacía.
+
 ## Backups
 - Origen: ubicaciones con `IncludeInBackup`, un `rsync` cada una a `backup_actual/<clave>`.
 - Destino: ubicación por defecto de `Backups`, carpeta `daily`. El anterior pasa a

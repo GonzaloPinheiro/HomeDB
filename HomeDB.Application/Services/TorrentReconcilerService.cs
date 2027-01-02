@@ -125,6 +125,7 @@ namespace HomeDB.Application.Services
                         break;
                     case TorrentPhase.Moving:
                     case TorrentPhase.Downloaded:
+                    case TorrentPhase.Organized:
                         //Ya terminó: solo queda quitarla del motor sin tocar los archivos (un Moving solo está aún en el motor
                         //si la API se cayó entre guardar la fase y quitarlo; el movimiento de los archivos lo hace otro servicio)
                         await RemoveFromEngineAsync(torrent.InfoHash, engineItem, deleteFiles: false, cToken);

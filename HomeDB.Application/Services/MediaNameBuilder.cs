@@ -19,6 +19,7 @@ namespace HomeDB.Application.Services
     /// </summary>
     public static class MediaNameBuilder
     {
+        public const string MoviesFolderName = "peliculas";
         public const string SeriesFolderName = "series";
 
         private const int MaxNameBytes = 255; //Límite de ext4
@@ -42,7 +43,7 @@ namespace HomeDB.Application.Services
             string folder = TitleFolder(title, year, tmdbId);
             string name = versionLabel == null ? folder : $"{folder} - {Clean(versionLabel)}";
 
-            return $"peliculas/{folder}/{FileName(name, extension, subtitle)}";
+            return $"{MoviesFolderName}/{folder}/{FileName(name, extension, subtitle)}";
         }
 
         /// <summary>series/Título (año)/Season 01/Título S01E02.ext</summary>

@@ -10,7 +10,7 @@ using HomeDB.Domain.Interfaces.Services;
 
 namespace HomeDB.Application.Services
 {
-    //Organizador de medios: de momento solo consulta lo descargado y las series que ya existen
+    //Organizador de medios: pasa lo descargado a las carpetas que lee Jellyfin, con los nombres que espera
     public class MediaOrganizerService
     {
         private static readonly string[] VideoExtensions = { ".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".webm" };
@@ -21,17 +21,23 @@ namespace HomeDB.Application.Services
             @"^sample(?![a-z])|(?<![a-z])(sample|trailer)$",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+        //Solo se organiza una petición a la vez: entre comprobar que el destino está libre y mover no debe colarse otra
+        private static readonly SemaphoreSlim OrganizeLock = new SemaphoreSlim(1, 1);
+
         //Variables y objetos globales
         private readonly ITorrentRepository _torrentRepository;
         private readonly IStorageLocationResolver _locationResolver;
         private readonly IMediaStorage _mediaStorage;
+        private readonly AuditService _auditService;
 
         //Constructores
-        public MediaOrganizerService(ITorrentRepository torrentRepository, IStorageLocationResolver locationResolver, IMediaStorage mediaStorage)
+        public MediaOrganizerService(ITorrentRepository torrentRepository, IStorageLocationResolver locationResolver, IMediaStorage mediaStorage,
+                                     AuditService auditService)
         {
             _torrentRepository = torrentRepository;
             _locationResolver = locationResolver;
             _mediaStorage = mediaStorage;
+            _auditService = auditService;
         }
 
         /// <summary>
@@ -39,30 +45,77 @@ namespace HomeDB.Application.Services
         /// </summary>
         /// <exception cref="TorrentNotFoundException">No existe el torrent.</exception>
         /// <exception cref="TorrentInvalidPhaseException">El torrent no ha terminado.</exception>
-        /// <exception cref="MediaItemNotFoundException">Sus archivos ya no están.</exception>
+        /// <exception cref="MediaItemNotFoundException">Está sin organizar y sus archivos ya no están.</exception>
         public async Task<IReadOnlyList<TorrentFileDto>> GetTorrentFilesAsync(int torrentId, CancellationToken cToken)
         {
             //Obtener el torrent por su id
-            Torrent torrent = await _torrentRepository.GetByIdAsync(torrentId, cToken)
-                ?? throw new TorrentNotFoundException(torrentId);
+            Torrent torrent = await GetFinishedTorrentAsync(torrentId, cToken);
+            return ListFiles(torrent);
+        }
 
-            //Solo los torrents descargados tienen archivos organizables
-            if (torrent.Phase != TorrentPhase.Downloaded)
-                throw new TorrentInvalidPhaseException(torrentId, torrent.Phase, "organized");
+        /// <summary>
+        /// Devuelve adónde iría cada archivo, sin mover nada.
+        /// </summary>
+        /// <exception cref="InvalidOrganizeRequestException">Los datos no sirven para formar los nombres.</exception>
+        /// <exception cref="MediaItemNotFoundException">Alguno de los archivos no está en el torrent.</exception>
+        public async Task<IReadOnlyList<OrganizePreviewDto>> PreviewAsync(int torrentId, OrganizeTorrentRequestDto request, CancellationToken cToken)
+        {
+            Torrent torrent = await GetFinishedTorrentAsync(torrentId, cToken);
 
-            //De ResultPath solo vale el nombre: la ruta completa queda antigua si el disco cambia de punto de montaje
-            string? name = Path.GetFileName(torrent.ResultPath);
-            if (string.IsNullOrEmpty(name))
-                throw new MediaItemNotFoundException(torrentId);
+            return BuildMoves(torrent, request)
+                .Select(move => new OrganizePreviewDto(move.From, move.To, _mediaStorage.Exists(torrent.DestinationLocationKey, move.To)))
+                .ToList();
+        }
 
-            //Listar los archivos que hay en la carpeta final del torrent
-            IReadOnlyList<MediaFileEntry> files = _mediaStorage.ListFiles(
-                torrent.DestinationLocationKey, Path.Combine(TorrentFinalizerService.DestinationFolderName, name));
+        /// <summary>
+        /// Mueve y renombra los archivos indicados. Si no queda ningún vídeo en la descarga, el torrent pasa a Organized.
+        /// </summary>
+        /// <exception cref="InvalidOrganizeRequestException">Los datos no sirven para formar los nombres.</exception>
+        /// <exception cref="MediaItemNotFoundException">Alguno de los archivos no está en el torrent.</exception>
+        /// <exception cref="MediaDestinationExistsException">Algún destino está ocupado. No se mueve nada.</exception>
+        public async Task<OrganizeResultDto> OrganizeAsync(int torrentId, OrganizeTorrentRequestDto request, CancellationToken cToken)
+        {
+            //Solo una petición a la vez: entre comprobar que el destino está libre y mover no debe colarse otra
+            await OrganizeLock.WaitAsync(cToken);
+            try
+            {
+                //Obtener el torrent por su id y comprobar que está terminado
+                Torrent torrent = await GetFinishedTorrentAsync(torrentId, cToken, asNoTracking: false);
 
-            if (files.Count == 0)
-                throw new MediaItemNotFoundException(torrentId);
+                //Calcular los destinos de los archivos pedidos
+                IReadOnlyList<MediaFileMove> moves = BuildMoves(torrent, request);
 
-            return files.Select(MapToDto).ToList();
+                //Se comprueban todos los destinos antes de mover el primero
+                MediaFileMove? conflict = moves.FirstOrDefault(move => _mediaStorage.Exists(torrent.DestinationLocationKey, move.To));
+                if (conflict != null)
+                    throw new MediaDestinationExistsException(conflict.To);
+
+                //Mover los archivos y quitar las carpetas vacías. Si falla uno, devuelve a su sitio los ya movidos y lanza el error.
+                _mediaStorage.MoveFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!, moves);
+
+                //Ya se ha movido: lo que queda no se cancela aunque el cliente se desconecte
+                IReadOnlyList<MediaFileEntry> remaining = _mediaStorage.ListFiles(torrent.DestinationLocationKey, GetDownloadPath(torrent)!);
+
+                //Si no queda ningún vídeo, el torrent pasa a Organized. Si queda alguno, sigue en Downloaded aunque no haya nada más.
+                if (!remaining.Any(file => GetKind(file.Path) == MediaFileKind.Video))
+                    torrent.Phase = TorrentPhase.Organized;
+
+                //Sin archivos, el nombre queda libre y podría usarlo otra descarga: este torrent ya no debe apuntar ahí
+                if (remaining.Count == 0)
+                    torrent.ResultPath = null;
+
+                torrent.UpdatedAt = DateTime.UtcNow;
+                await _torrentRepository.SaveChangesAsync(CancellationToken.None);
+
+                //AuditLog
+                await _auditService.LogAsync(AuditLogActions.OrganizeMedia, nameof(Torrent), torrent.Id, torrent.Name, CancellationToken.None);
+
+                return new OrganizeResultDto(torrent.Phase, remaining.Select(MapToDto).ToList());
+            }
+            finally
+            {
+                OrganizeLock.Release();
+            }
         }
 
         /// <summary>
@@ -91,6 +144,91 @@ namespace HomeDB.Application.Services
                 return MediaFileKind.Other;
 
             return ExtraPattern.IsMatch(Path.GetFileNameWithoutExtension(path)) ? MediaFileKind.Extra : MediaFileKind.Video;
+        }
+
+        //Torrent cuyos archivos ya están en la ubicación de medios
+        private async Task<Torrent> GetFinishedTorrentAsync(int torrentId, CancellationToken cToken, bool asNoTracking = true)
+        {
+            Torrent torrent = await _torrentRepository.GetByIdAsync(torrentId, cToken, asNoTracking)
+                ?? throw new TorrentNotFoundException(torrentId);
+
+            if (torrent.Phase is not (TorrentPhase.Downloaded or TorrentPhase.Organized))
+                throw new TorrentInvalidPhaseException(torrentId, torrent.Phase, "organized");
+
+            return torrent;
+        }
+
+        //Archivos que quedan en la descarga. Si está sin organizar, debe haber alguno.
+        private IReadOnlyList<TorrentFileDto> ListFiles(Torrent torrent)
+        {
+            string? downloadPath = GetDownloadPath(torrent);
+            List<TorrentFileDto> files = downloadPath == null
+                ? new List<TorrentFileDto>()
+                : _mediaStorage.ListFiles(torrent.DestinationLocationKey, downloadPath).Select(MapToDto).ToList();
+
+            if (files.Count == 0 && torrent.Phase == TorrentPhase.Downloaded)
+                throw new MediaItemNotFoundException(torrent.Id);
+
+            return files;
+        }
+
+        //Ruta de la descarga dentro de la ubicación, o null si ya no tiene. De ResultPath solo vale el nombre: la ruta completa
+        //queda antigua si el disco cambia de punto de montaje.
+        private static string? GetDownloadPath(Torrent torrent)
+        {
+            string? name = Path.GetFileName(torrent.ResultPath);
+            return string.IsNullOrEmpty(name) ? null : Path.Combine(TorrentFinalizerService.DestinationFolderName, name);
+        }
+
+        //Calcula el destino de cada archivo pedido. Solo admite rutas de la lista de archivos del torrent, así que no se puede salir de ella.
+        private IReadOnlyList<MediaFileMove> BuildMoves(Torrent torrent, OrganizeTorrentRequestDto request)
+        {
+            HashSet<string> available = ListFiles(torrent).Select(file => file.Path).ToHashSet();
+            if (!request.Files.All(file => available.Contains(file.Path)))
+                throw new MediaItemNotFoundException(torrent.Id);
+
+            string typeFolder = request.Type == MediaType.Movie ? MediaNameBuilder.MoviesFolderName : MediaNameBuilder.SeriesFolderName;
+            IReadOnlyList<string> existingFolders = _mediaStorage.ListFolders(torrent.DestinationLocationKey, typeFolder);
+
+            List<MediaFileMove> moves = request.Files
+                .Select(file => new MediaFileMove(file.Path, ReuseFolder(BuildTarget(request, file), existingFolders)))
+                .ToList();
+
+            if (moves.DistinctBy(move => move.From).Count() != moves.Count
+                || moves.DistinctBy(move => move.To, StringComparer.OrdinalIgnoreCase).Count() != moves.Count)
+                throw new InvalidOrganizeRequestException("a file is repeated or two files would have the same name");
+
+            return moves;
+        }
+
+        private static string BuildTarget(OrganizeTorrentRequestDto request, OrganizeFileDto file)
+        {
+            MediaFileKind kind = GetKind(file.Path);
+            if (kind == MediaFileKind.Other)
+                throw new InvalidOrganizeRequestException("only videos and subtitles can be organized");
+
+            string extension = Path.GetExtension(file.Path);
+            SubtitleTag? subtitle = kind == MediaFileKind.Subtitle
+                ? new SubtitleTag(file.Language ?? string.Empty, file.Forced, file.Sdh)
+                : null;
+
+            if (request.Type == MediaType.Movie)
+                return MediaNameBuilder.Movie(request.Title, request.Year, extension, request.TmdbId, request.VersionLabel, subtitle);
+
+            if (request.Type != MediaType.Series || file.Season == null || file.Episode == null)
+                throw new InvalidOrganizeRequestException("the type, season or episode is missing");
+
+            return MediaNameBuilder.Episode(request.Title, request.Year, file.Season.Value, file.Episode.Value, extension,
+                                            file.EpisodeEnd, request.TmdbId, subtitle);
+        }
+
+        //Si ya existe la carpeta del título con otras mayúsculas, se usa esa en vez de crear otra
+        private static string ReuseFolder(string target, IReadOnlyList<string> existingFolders)
+        {
+            string folder = target.Split('/')[1];
+            string? existing = existingFolders.FirstOrDefault(name => string.Equals(name, folder, StringComparison.OrdinalIgnoreCase));
+
+            return existing == null ? target : target.Replace(folder, existing);
         }
 
         private static TorrentFileDto MapToDto(MediaFileEntry file)

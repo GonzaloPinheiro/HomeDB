@@ -128,6 +128,54 @@ namespace HomeDB.Controllers
         }
 
         /// <summary>
+        /// Muestra adónde iría cada archivo al organizar un torrent. No mueve nada.
+        /// </summary>
+        [HttpPost("{torrentId:int}/organize/preview")]
+        public async Task<IActionResult> PreviewOrganizeAsync([FromRoute] int torrentId, [FromBody] OrganizeTorrentRequestDto dto, CancellationToken cToken)
+        {
+            //Variables y objetos
+            string correlationId = GetCorrelationId();
+            int userId = GetUserId();
+
+            //Comienza scope: registra entrada automáticamente y registrará salida al finalizar using.
+            await using OperationLogScope scope = _logger.BeginScope(
+                source: "HomeDB.Controllers.TorrentsController",
+                operation: "PreviewOrganizeAsync()",
+                correlationId: correlationId,
+                userId: userId.ToString());
+
+            //Calcular los destinos
+            IReadOnlyList<OrganizePreviewDto> result = await _mediaOrganizerService.PreviewAsync(torrentId, dto, cToken);
+
+            //Todo Ok
+            return StatusCode(200, ApiObjResponse<IReadOnlyList<OrganizePreviewDto>>.Success(result));
+        }
+
+        /// <summary>
+        /// Mueve y renombra los archivos indicados de un torrent a la carpeta de películas o de series.
+        /// </summary>
+        [HttpPost("{torrentId:int}/organize")]
+        public async Task<IActionResult> OrganizeAsync([FromRoute] int torrentId, [FromBody] OrganizeTorrentRequestDto dto, CancellationToken cToken)
+        {
+            //Variables y objetos
+            string correlationId = GetCorrelationId();
+            int userId = GetUserId();
+
+            //Comienza scope: registra entrada automáticamente y registrará salida al finalizar using.
+            await using OperationLogScope scope = _logger.BeginScope(
+                source: "HomeDB.Controllers.TorrentsController",
+                operation: "OrganizeAsync()",
+                correlationId: correlationId,
+                userId: userId.ToString());
+
+            //Organizar los archivos
+            OrganizeResultDto result = await _mediaOrganizerService.OrganizeAsync(torrentId, dto, cToken);
+
+            //Todo Ok
+            return StatusCode(200, ApiObjResponse<OrganizeResultDto>.Success(result));
+        }
+
+        /// <summary>
         /// Cancela una descarga en cola o en curso.
         /// </summary>
         [HttpPost("{torrentId:int}/cancel")]

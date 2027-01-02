@@ -20,7 +20,11 @@ namespace HomeDB.Infrastructure.Storage
         /// <inheritdoc />
         public IReadOnlyList<MediaFileEntry> ListFiles(string locationKey, string relativePath)
         {
-            string root = ResolveForRead(locationKey, relativePath);
+            string root = Resolve(locationKey, relativePath);
+
+            //Un enlace podría llevar fuera de la ubicación
+            if (Exists(root) && File.GetAttributes(root).HasFlag(FileAttributes.ReparsePoint))
+                return new List<MediaFileEntry>();
 
             //Un torrent puede ser un único archivo suelto
             if (File.Exists(root))
@@ -45,7 +49,7 @@ namespace HomeDB.Infrastructure.Storage
         /// <inheritdoc />
         public IReadOnlyList<string> ListFolders(string locationKey, string relativePath)
         {
-            string root = ResolveForRead(locationKey, relativePath);
+            string root = Resolve(locationKey, relativePath);
             if (!Directory.Exists(root))
                 return new List<string>();
 
@@ -55,11 +59,91 @@ namespace HomeDB.Infrastructure.Storage
                 .ToList();
         }
 
-        //Comprueba el disco antes de mirar nada: sin él montado, la carpeta parecería vacía
-        private string ResolveForRead(string locationKey, string relativePath)
+        /// <inheritdoc />
+        public bool Exists(string locationKey, string relativePath)
         {
-            _availabilityService.EnsureAvailable(_locationResolver.ResolveDiskKey(locationKey), forWrite: false);
-            return Path.Combine(_locationResolver.ResolveBasePath(locationKey), relativePath);
+            return Exists(Resolve(locationKey, relativePath));
+        }
+
+        /// <inheritdoc />
+        public void MoveFiles(string locationKey, string sourcePath, IReadOnlyList<MediaFileMove> moves)
+        {
+            string source = Resolve(locationKey, sourcePath, forWrite: true);
+            string root = Resolve(locationKey, string.Empty, forWrite: true);
+            bool isSingleFile = File.Exists(source);
+
+            List<(string From, string To)> paths = moves
+                .Select(move => (isSingleFile ? source : Path.GetFullPath(Path.Combine(source, move.From)),
+                                 Path.GetFullPath(Path.Combine(root, move.To))))
+                .ToList();
+
+            int moved = 0;
+            try
+            {
+                for (; moved < paths.Count; moved++)
+                    MoveFile(root, paths[moved].From, paths[moved].To);
+            }
+            catch
+            {
+                //El que falló pudo dejar creada su carpeta
+                RemoveEmptyFolders(root, paths[moved].To);
+
+                for (int i = moved - 1; i >= 0; i--)
+                    TryMoveBack(root, paths[i].To, paths[i].From);
+
+                throw;
+            }
+        }
+
+        /// <summary>Mueve el archivo a su destino y quita las carpetas vacías que deje. Lanza si falla.</summary>
+        private static void MoveFile(string root, string from, string to)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(to)!);
+            File.Move(from, to, overwrite: false);
+            RemoveEmptyFolders(root, from);
+        }
+
+        /// Intenta devolver el archivo a su sitio si falla el movimiento. No lanza.s
+        private static void TryMoveBack(string root, string from, string to)
+        {
+            try
+            {
+                MoveFile(root, from, to);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                //Mejor esfuerzo: el archivo se queda ya organizado, no se pierde
+            }
+        }
+
+        //Quita la carpeta del archivo y las superiores mientras estén vacías, sin tocar las de primer nivel (torrents, peliculas, series)
+        private static void RemoveEmptyFolders(string root, string filePath)
+        {
+            try
+            {
+                string folder = Path.GetDirectoryName(filePath)!;
+                while (Path.GetDirectoryName(folder) != root && !Directory.EnumerateFileSystemEntries(folder).Any())
+                {
+                    Directory.Delete(folder);
+                    folder = Path.GetDirectoryName(folder)!;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                //Una carpeta vacía de más no es motivo para deshacer lo movido
+            }
+        }
+
+        private static bool Exists(string path)
+        {
+            return File.Exists(path) || Directory.Exists(path);
+        }
+
+        //Comprueba el disco antes de tocar nada: sin él montado, la carpeta parecería vacía y se escribiría en el disco principal
+        private string Resolve(string locationKey, string relativePath, bool forWrite = false)
+        {
+            _availabilityService.EnsureAvailable(_locationResolver.ResolveDiskKey(locationKey), forWrite);
+            return Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(_locationResolver.ResolveBasePath(locationKey), relativePath)));
         }
     }
 }

@@ -10,7 +10,7 @@ using System.Net.Http.Json;
 
 namespace HomeDB.Tests.Integration
 {
-    //Tests de integración de las consultas del organizador: archivos de un torrent y series existentes.
+    //Tests de integración del organizador: archivos de un torrent, series existentes, vista previa y organizar.
     public sealed class MediaEndpointTests : IntegrationTestBase, IDisposable
     {
         //Variables y objetos
@@ -83,6 +83,129 @@ namespace HomeDB.Tests.Integration
             }
         }
 
+        [Fact]
+        public async Task Organize_Series_PreviewsMovesAndEndsAsOrganized()
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, "/das/pool1/media/torrents/Dark.S01");
+            OrganizeTorrentRequestDto request = new OrganizeTorrentRequestDto
+            {
+                Type = MediaType.Series, Title = "dark", Year = 2017,
+                Files = new List<OrganizeFileDto>
+                {
+                    new OrganizeFileDto { Path = "e01.mkv", Season = 1, Episode = 1 },
+                    new OrganizeFileDto { Path = "Subs/e01.srt", Season = 1, Episode = 1, Language = "es" }
+                }
+            };
+
+            using (Factory.UseMediaDisk(_mediaDiskPath))
+            {
+                WriteFile("torrents/Dark.S01/e01.mkv");
+                WriteFile("torrents/Dark.S01/Subs/e01.srt");
+                WriteFile("torrents/Dark.S01/info.nfo");
+                WriteFile("series/Dark (2017)/Season 02/Dark S02E01.mkv");
+
+                //La carpeta que ya existe se reutiliza aunque cambien las mayúsculas
+                OrganizePreviewDto[] preview = await ReadDataAsync<OrganizePreviewDto>(
+                    await Client.PostAsJsonAsync($"{OrganizeEndpoint(torrentId)}/preview", request));
+                Assert.Equal(new[]
+                {
+                    new OrganizePreviewDto("e01.mkv", "series/Dark (2017)/Season 01/dark S01E01.mkv", false),
+                    new OrganizePreviewDto("Subs/e01.srt", "series/Dark (2017)/Season 01/dark S01E01.es.srt", false)
+                }, preview);
+                Assert.True(MediaFileExists("torrents/Dark.S01/e01.mkv"));
+
+                HttpResponseMessage response = await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), request);
+
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                OrganizeResultDto result = (await response.Content.ReadFromJsonAsync<ApiObjResponse<OrganizeResultDto>>())!.Data!;
+                Assert.Equal(TorrentPhase.Organized, result.Phase);
+                Assert.Equal("info.nfo", Assert.Single(result.RemainingFiles).Path);
+                Assert.All(preview, move => Assert.True(MediaFileExists(move.To)));
+                Assert.Equal(TorrentPhase.Organized, (await GetTorrentAsync(torrentId)).Phase);
+            }
+        }
+
+        [Fact]
+        public async Task Organize_InTwoSteps_StaysDownloadedUntilNoVideoIsLeft_AndThenForgetsItsFolder()
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, "/das/pool1/media/torrents/Pack");
+
+            using (Factory.UseMediaDisk(_mediaDiskPath))
+            {
+                WriteFile("torrents/Pack/a.mkv");
+                WriteFile("torrents/Pack/b.mkv");
+
+                await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), MovieRequest("Alien", 1979, "a.mkv"));
+                Assert.Equal(TorrentPhase.Downloaded, (await GetTorrentAsync(torrentId)).Phase);
+
+                await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), MovieRequest("Aliens", 1986, "b.mkv"));
+                Torrent torrent = await GetTorrentAsync(torrentId);
+                Assert.Equal(TorrentPhase.Organized, torrent.Phase);
+                Assert.Null(torrent.ResultPath);
+                Assert.Empty(await ReadDataAsync<TorrentFileDto>(await Client.GetAsync(FilesEndpoint(torrentId))));
+                Assert.True(MediaFileExists("peliculas/Aliens (1986)/Aliens (1986).mkv"));
+            }
+        }
+
+        [Fact]
+        public async Task Organize_WhenTheDestinationExists_Returns409AndMovesNothing()
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, "/das/pool1/media/torrents/Alien");
+
+            using (Factory.UseMediaDisk(_mediaDiskPath))
+            {
+                WriteFile("torrents/Alien/a.mkv");
+                WriteFile("peliculas/Alien (1979)/Alien (1979).mkv");
+                OrganizeTorrentRequestDto request = MovieRequest("Alien", 1979, "a.mkv");
+
+                OrganizePreviewDto[] preview = await ReadDataAsync<OrganizePreviewDto>(
+                    await Client.PostAsJsonAsync($"{OrganizeEndpoint(torrentId)}/preview", request));
+                Assert.True(Assert.Single(preview).Exists);
+
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), request),
+                                       HttpStatusCode.Conflict, ApiErrorCodes.MediaDestinationExists);
+                Assert.True(MediaFileExists("torrents/Alien/a.mkv"));
+            }
+        }
+
+        [Fact]
+        public async Task Organize_WithWrongFilesOrData_IsRejectedAndMovesNothing()
+        {
+            int userId = await CreateUserAndLoginAsync(RolesList.Admin);
+            int torrentId = await AddTorrentAsync(userId, TorrentPhase.Downloaded, "/das/pool1/media/torrents/Alien");
+
+            using (Factory.UseMediaDisk(_mediaDiskPath))
+            {
+                WriteFile("torrents/Alien/a.mkv");
+                WriteFile("torrents/Alien/b.mkv");
+                WriteFile("torrents/Alien/info.nfo");
+                WriteFile("torrents/Otro/c.mkv");
+
+                //Fuera de la carpeta del torrent
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), MovieRequest("Alien", 1979, "../Otro/c.mkv")),
+                                       HttpStatusCode.NotFound, ApiErrorCodes.MediaItemNotFound);
+
+                //Dos vídeos con el mismo nombre final, y un archivo que no es vídeo ni subtítulo
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), MovieRequest("Alien", 1979, "a.mkv", "b.mkv")),
+                                       HttpStatusCode.BadRequest, ApiErrorCodes.InvalidOrganizeRequest);
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), MovieRequest("Alien", 1979, "info.nfo")),
+                                       HttpStatusCode.BadRequest, ApiErrorCodes.InvalidOrganizeRequest);
+
+                //Serie sin temporada ni capítulo
+                OrganizeTorrentRequestDto series = MovieRequest("Alien", 1979, "a.mkv");
+                series.Type = MediaType.Series;
+                await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), series),
+                                       HttpStatusCode.BadRequest, ApiErrorCodes.InvalidOrganizeRequest);
+
+                Assert.True(MediaFileExists("torrents/Alien/a.mkv"));
+                Assert.True(MediaFileExists("torrents/Otro/c.mkv"));
+                Assert.Equal(TorrentPhase.Downloaded, (await GetTorrentAsync(torrentId)).Phase);
+            }
+        }
+
         //La API de pruebas hereda el disco de medios de appsettings.json, que no existe aquí
         [Fact]
         public async Task WithoutTheMediaDisk_Returns503()
@@ -92,6 +215,8 @@ namespace HomeDB.Tests.Integration
 
             await AssertErrorAsync(FilesEndpoint(torrentId), HttpStatusCode.ServiceUnavailable, ApiErrorCodes.StorageLocationUnavailable);
             await AssertErrorAsync(SeriesEndpoint, HttpStatusCode.ServiceUnavailable, ApiErrorCodes.StorageLocationUnavailable);
+            await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(torrentId), MovieRequest("Dark", 2017, "a.mkv")),
+                                   HttpStatusCode.ServiceUnavailable, ApiErrorCodes.StorageLocationUnavailable);
         }
 
         [Fact]
@@ -101,6 +226,8 @@ namespace HomeDB.Tests.Integration
 
             await AssertErrorAsync(FilesEndpoint(1), HttpStatusCode.Forbidden, ApiErrorCodes.Unauthorized);
             await AssertErrorAsync(SeriesEndpoint, HttpStatusCode.Forbidden, ApiErrorCodes.Unauthorized);
+            await AssertErrorAsync(await Client.PostAsJsonAsync(OrganizeEndpoint(1), MovieRequest("Dark", 2017, "a.mkv")),
+                                   HttpStatusCode.Forbidden, ApiErrorCodes.Unauthorized);
         }
 
         public void Dispose()
@@ -112,6 +239,24 @@ namespace HomeDB.Tests.Integration
         #region Helpers
 
         private static string FilesEndpoint(int torrentId) => $"/api/torrents/{torrentId}/files";
+        private static string OrganizeEndpoint(int torrentId) => $"/api/torrents/{torrentId}/organize";
+
+        private static OrganizeTorrentRequestDto MovieRequest(string title, int year, params string[] paths)
+        {
+            return new OrganizeTorrentRequestDto
+            {
+                Type = MediaType.Movie, Title = title, Year = year,
+                Files = paths.Select(path => new OrganizeFileDto { Path = path }).ToList()
+            };
+        }
+
+        private async Task<Torrent> GetTorrentAsync(int torrentId)
+        {
+            using IServiceScope scope = Factory.Services.CreateScope();
+            return (await scope.ServiceProvider.GetRequiredService<AppDbContext>().Torrents.FindAsync(torrentId))!;
+        }
+
+        private bool MediaFileExists(string relativePath) => File.Exists(Path.Combine(_mediaDiskPath, "media", relativePath));
 
         //Crea un usuario, inicia sesión con él y devuelve su id
         private async Task<int> CreateUserAndLoginAsync(RolesList role)
@@ -156,8 +301,11 @@ namespace HomeDB.Tests.Integration
 
         private async Task AssertErrorAsync(string endpoint, HttpStatusCode statusCode, ApiErrorCodes errorCode)
         {
-            HttpResponseMessage response = await Client.GetAsync(endpoint);
+            await AssertErrorAsync(await Client.GetAsync(endpoint), statusCode, errorCode);
+        }
 
+        private static async Task AssertErrorAsync(HttpResponseMessage response, HttpStatusCode statusCode, ApiErrorCodes errorCode)
+        {
             Assert.Equal(statusCode, response.StatusCode);
             ApiObjResponse<object>? body = await response.Content.ReadFromJsonAsync<ApiObjResponse<object>>();
             Assert.Equal(errorCode, body!.ErrorCode);
